@@ -1,8 +1,8 @@
 mod activity;
 mod agent;
+mod callback;
 mod cupti;
 mod error;
-mod launch;
 
 use std::io::Write;
 
@@ -17,7 +17,7 @@ pub extern "C" fn InitializeInjection() -> i32 {
     // writeln! instead of eprintln!: eprintln! panics if stderr is closed,
     // and with panic = "abort" that would kill the host application.
     let _ = writeln!(std::io::stderr(), "agent loaded");
-    if let Err(e) = Agent::new().and_then(|agent| agent.start()) {
+    if let Err(e) = Agent::init().and_then(|agent| agent.start()) {
         let _ = writeln!(std::io::stderr(), "agent: {e}");
     }
     1

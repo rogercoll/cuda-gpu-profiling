@@ -1,14 +1,11 @@
 pub mod sys;
 
 use std::ffi::{c_void, CStr};
-use std::sync::OnceLock;
 
 use crate::error::{Error, Result};
 
 // .13 pins the CUDA major version
 const LIB_NAME: &CStr = c"libcupti.so.13";
-
-static CUPTI_API: OnceLock<CuptiApi> = OnceLock::new();
 
 /// CUPTI functions resolved with dlsym, loaded once per process
 #[allow(non_snake_case)]
@@ -23,16 +20,8 @@ pub struct CuptiApi {
 }
 
 impl CuptiApi {
-    /// Loads CUPTI on first use; later calls return the same instance
-    pub fn get() -> Result<&'static CuptiApi> {
-        if let Some(api) = CUPTI_API.get() {
-            return Ok(api);
-        }
-        let api = Self::load()?;
-        Ok(CUPTI_API.get_or_init(|| api))
-    }
-
-    fn load() -> Result<Self> {
+    /// dlopens CUPTI and resolves the functions we use
+    pub fn load() -> Result<Self> {
         let handle = open()?;
         unsafe {
             Ok(Self {

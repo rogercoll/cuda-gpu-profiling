@@ -20,6 +20,7 @@ pub type CUpti_SubscriberHandle = *mut c_void;
 
 pub type CUpti_ApiCallbackSite = u32;
 pub const CUPTI_API_ENTER: CUpti_ApiCallbackSite = 0;
+pub const CUPTI_API_EXIT: CUpti_ApiCallbackSite = 1;
 
 // Complete struct
 #[repr(C)]
@@ -43,7 +44,12 @@ pub type CUpti_CallbackFunc = unsafe extern "C" fn(
 );
 
 // cupti_driver_cbid.h
+pub const CUPTI_DRIVER_TRACE_CBID_cuCtxSynchronize: CUpti_CallbackId = 17;
+pub const CUPTI_DRIVER_TRACE_CBID_cuEventSynchronize: CUpti_CallbackId = 121;
+pub const CUPTI_DRIVER_TRACE_CBID_cuStreamSynchronize: CUpti_CallbackId = 126;
 pub const CUPTI_DRIVER_TRACE_CBID_cuLaunchKernel: CUpti_CallbackId = 307;
+pub const CUPTI_DRIVER_TRACE_CBID_cuStreamSynchronize_ptsz: CUpti_CallbackId = 440;
+pub const CUPTI_DRIVER_TRACE_CBID_cuCtxSynchronize_v2: CUpti_CallbackId = 800;
 
 // Function pointer types for dlsym, named <function>_t
 pub type cuptiGetVersion_t = unsafe extern "C" fn(version: *mut u32) -> CUptiResult;
@@ -64,6 +70,7 @@ pub type CUpti_ActivityKind = u32;
 pub const CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL: CUpti_ActivityKind = 10;
 
 pub type CUpti_ActivityFlag = u32;
+pub const CUPTI_ACTIVITY_FLAG_NONE: CUpti_ActivityFlag = 0;
 pub const CUPTI_ACTIVITY_FLAG_FLUSH_FORCED: CUpti_ActivityFlag = 1;
 
 // Common header of every activity record

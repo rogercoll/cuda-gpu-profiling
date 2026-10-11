@@ -1,6 +1,7 @@
 use std::ffi::{c_void, CStr};
 use std::io::Write;
 
+use crate::agent::Agent;
 use crate::cupti::{sys, CuptiApi};
 use crate::error::Result;
 
@@ -9,7 +10,7 @@ use crate::error::Result;
 const BUFFER_SIZE: usize = 128 * 1024;
 
 /// Records every kernel execution and prints it when CUPTI hands it back
-pub fn start(cupti: &'static CuptiApi) -> Result<()> {
+pub fn start(cupti: &CuptiApi) -> Result<()> {
     // Callbacks must be registered before enabling a kind
     cupti.activity_register_callbacks(on_buffer_request, on_buffer_complete)?;
     cupti.activity_enable(sys::CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL)?;
@@ -37,20 +38,24 @@ unsafe extern "C" fn on_buffer_complete(
     _size: usize,
     valid_size: usize,
 ) {
-    if let Ok(cupti) = CuptiApi::get() {
+    if let Some(agent) = Agent::get() {
         let mut record = std::ptr::null_mut();
-        while cupti.activity_next_record(buffer, valid_size, &mut record) {
-            print_record(record);
+        let mut kernels = 0;
+        while agent
+            .cupti()
+            .activity_next_record(buffer, valid_size, &mut record)
+        {
+            if (*record).kind == sys::CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL {
+                print_kernel(&*(record as *const sys::CUpti_ActivityKernel13));
+                kernels += 1;
+            }
         }
+        agent.on_kernels_delivered(kernels);
     }
     libc::free(buffer as *mut c_void);
 }
 
-unsafe fn print_record(record: *const sys::CUpti_Activity) {
-    if (*record).kind != sys::CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL {
-        return;
-    }
-    let k = &*(record as *const sys::CUpti_ActivityKernel13);
+unsafe fn print_kernel(k: &sys::CUpti_ActivityKernel13) {
     let name = if k.name.is_null() {
         "?".into()
     } else {
@@ -68,7 +73,9 @@ unsafe fn print_record(record: *const sys::CUpti_Activity) {
 
 // Deliver records still sitting in CUPTI's buffers
 extern "C" fn flush_at_exit() {
-    if let Ok(cupti) = CuptiApi::get() {
-        let _ = cupti.activity_flush_all(sys::CUPTI_ACTIVITY_FLAG_FLUSH_FORCED);
+    if let Some(agent) = Agent::get() {
+        let _ = agent
+            .cupti()
+            .activity_flush_all(sys::CUPTI_ACTIVITY_FLAG_FLUSH_FORCED);
     }
 }
