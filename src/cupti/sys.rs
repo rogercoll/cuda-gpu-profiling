@@ -58,3 +58,69 @@ pub type cuptiEnableCallback_t = unsafe extern "C" fn(
     domain: CUpti_CallbackDomain,
     cbid: CUpti_CallbackId,
 ) -> CUptiResult;
+
+// cupti_activity.h
+pub type CUpti_ActivityKind = u32;
+pub const CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL: CUpti_ActivityKind = 10;
+
+pub type CUpti_ActivityFlag = u32;
+pub const CUPTI_ACTIVITY_FLAG_FLUSH_FORCED: CUpti_ActivityFlag = 1;
+
+// Common header of every activity record
+#[repr(C)]
+pub struct CUpti_Activity {
+    pub kind: CUpti_ActivityKind,
+}
+
+// Prefix up to `name`; all fields are naturally aligned, so repr(C)
+// matches the header's packed layout
+#[repr(C)]
+pub struct CUpti_ActivityKernel13 {
+    pub kind: CUpti_ActivityKind,
+    pub cacheConfig: u8,
+    pub sharedMemoryConfig: u8,
+    pub registersPerThread: u16,
+    pub partitionedGlobalCacheRequested: u32,
+    pub partitionedGlobalCacheExecuted: u32,
+    pub start: u64,
+    pub end: u64,
+    pub completed: u64,
+    pub deviceId: u32,
+    pub contextId: u32,
+    pub streamId: u32,
+    pub gridX: i32,
+    pub gridY: i32,
+    pub gridZ: i32,
+    pub blockX: i32,
+    pub blockY: i32,
+    pub blockZ: i32,
+    pub staticSharedMemory: i32,
+    pub dynamicSharedMemory: i32,
+    pub localMemoryPerThread: u32,
+    pub localMemoryTotal: u32,
+    pub correlationId: u32,
+    pub gridId: i64,
+    pub name: *const c_char,
+}
+
+pub type CUpti_BuffersCallbackRequestFunc =
+    unsafe extern "C" fn(buffer: *mut *mut u8, size: *mut usize, maxNumRecords: *mut usize);
+pub type CUpti_BuffersCallbackCompleteFunc = unsafe extern "C" fn(
+    context: CUcontext,
+    streamId: u32,
+    buffer: *mut u8,
+    size: usize,
+    validSize: usize,
+);
+
+pub type cuptiActivityRegisterCallbacks_t = unsafe extern "C" fn(
+    funcBufferRequested: CUpti_BuffersCallbackRequestFunc,
+    funcBufferCompleted: CUpti_BuffersCallbackCompleteFunc,
+) -> CUptiResult;
+pub type cuptiActivityEnable_t = unsafe extern "C" fn(kind: CUpti_ActivityKind) -> CUptiResult;
+pub type cuptiActivityGetNextRecord_t = unsafe extern "C" fn(
+    buffer: *mut u8,
+    validBufferSizeBytes: usize,
+    record: *mut *mut CUpti_Activity,
+) -> CUptiResult;
+pub type cuptiActivityFlushAll_t = unsafe extern "C" fn(flag: u32) -> CUptiResult;

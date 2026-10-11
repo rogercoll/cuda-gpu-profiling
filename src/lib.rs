@@ -22,5 +22,8 @@ pub extern "C" fn InitializeInjection() -> i32 {
     if let Err(e) = cupti::subscribe() {
         let _ = writeln!(std::io::stderr(), "cupti: {e}");
     }
+    if let Err(e) = cupti::enable_activity() {
+        let _ = writeln!(std::io::stderr(), "cupti: {e}");
+    }
     1
 }
