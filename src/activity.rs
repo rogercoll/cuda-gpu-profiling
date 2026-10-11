@@ -11,11 +11,23 @@ const BUFFER_SIZE: usize = 128 * 1024;
 
 /// Records every kernel execution and prints it when CUPTI hands it back
 pub fn start(cupti: &CuptiApi) -> Result<()> {
+    // Same clock as eBPF's bpf_ktime_get_ns(); must come before activity_enable
+    cupti.activity_register_timestamp_callback(monotonic_ns)?;
     // Callbacks must be registered before enabling a kind
     cupti.activity_register_callbacks(on_buffer_request, on_buffer_complete)?;
     cupti.activity_enable(sys::CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL)?;
     unsafe { libc::atexit(flush_at_exit) };
     Ok(())
+}
+
+// CLOCK_MONOTONIC in ns (CUPTI's default is CLOCK_REALTIME)
+pub extern "C" fn monotonic_ns() -> u64 {
+    let mut ts = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
+    ts.tv_sec as u64 * 1_000_000_000 + ts.tv_nsec as u64
 }
 
 // CUPTI asks for an empty buffer
@@ -63,8 +75,9 @@ unsafe fn print_kernel(k: &sys::CUpti_ActivityKernel13) {
     };
     let _ = writeln!(
         std::io::stderr(),
-        "kernel: {name} (correlation {}) {} ns, device {} stream {}",
+        "kernel: {name} (correlation {}) start {}, {} ns, device {} stream {}",
         k.correlationId,
+        k.start,
         k.end.saturating_sub(k.start),
         k.deviceId,
         k.streamId

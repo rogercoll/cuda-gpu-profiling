@@ -131,3 +131,7 @@ pub type cuptiActivityGetNextRecord_t = unsafe extern "C" fn(
     record: *mut *mut CUpti_Activity,
 ) -> CUptiResult;
 pub type cuptiActivityFlushAll_t = unsafe extern "C" fn(flag: u32) -> CUptiResult;
+
+pub type CUpti_TimestampCallbackFunc = unsafe extern "C" fn() -> u64;
+pub type cuptiActivityRegisterTimestampCallback_t =
+    unsafe extern "C" fn(funcTimestamp: CUpti_TimestampCallbackFunc) -> CUptiResult;

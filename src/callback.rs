@@ -1,6 +1,7 @@
 use std::ffi::{c_void, CStr};
 use std::io::Write;
 
+use crate::activity;
 use crate::agent::Agent;
 use crate::cupti::{sys, CuptiApi};
 use crate::error::Result;
@@ -47,8 +48,9 @@ unsafe extern "C" fn on_driver_api(
                 let name = CStr::from_ptr(data.symbolName).to_string_lossy();
                 let _ = writeln!(
                     std::io::stderr(),
-                    "launch: {name} (correlation {})",
-                    data.correlationId
+                    "launch: {name} (correlation {}) at {}",
+                    data.correlationId,
+                    activity::monotonic_ns()
                 );
             }
             agent.on_launch();

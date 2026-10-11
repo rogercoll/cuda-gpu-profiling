@@ -17,6 +17,7 @@ pub struct CuptiApi {
     cuptiActivityEnable: sys::cuptiActivityEnable_t,
     cuptiActivityGetNextRecord: sys::cuptiActivityGetNextRecord_t,
     cuptiActivityFlushAll: sys::cuptiActivityFlushAll_t,
+    cuptiActivityRegisterTimestampCallback: sys::cuptiActivityRegisterTimestampCallback_t,
 }
 
 impl CuptiApi {
@@ -32,6 +33,10 @@ impl CuptiApi {
                 cuptiActivityEnable: symbol(handle, c"cuptiActivityEnable")?,
                 cuptiActivityGetNextRecord: symbol(handle, c"cuptiActivityGetNextRecord")?,
                 cuptiActivityFlushAll: symbol(handle, c"cuptiActivityFlushAll")?,
+                cuptiActivityRegisterTimestampCallback: symbol(
+                    handle,
+                    c"cuptiActivityRegisterTimestampCallback",
+                )?,
             })
         }
     }
@@ -99,6 +104,16 @@ impl CuptiApi {
         check(
             unsafe { (self.cuptiActivityFlushAll)(flag) },
             "cuptiActivityFlushAll",
+        )
+    }
+
+    pub fn activity_register_timestamp_callback(
+        &self,
+        callback: sys::CUpti_TimestampCallbackFunc,
+    ) -> Result<()> {
+        check(
+            unsafe { (self.cuptiActivityRegisterTimestampCallback)(callback) },
+            "cuptiActivityRegisterTimestampCallback",
         )
     }
 }
