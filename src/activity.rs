@@ -2,13 +2,14 @@ use std::ffi::{c_void, CStr};
 use std::io::Write;
 
 use crate::cupti::{sys, CuptiApi};
+use crate::error::Result;
 
 // Small on purpose: ~500 kernel records each, so buffers fill and
 // come back sooner
 const BUFFER_SIZE: usize = 128 * 1024;
 
 /// Records every kernel execution and prints it when CUPTI hands it back
-pub fn start(cupti: &'static CuptiApi) -> Result<(), String> {
+pub fn start(cupti: &'static CuptiApi) -> Result<()> {
     // Callbacks must be registered before enabling a kind
     cupti.activity_register_callbacks(on_buffer_request, on_buffer_complete)?;
     cupti.activity_enable(sys::CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL)?;

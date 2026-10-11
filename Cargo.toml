@@ -14,3 +14,4 @@ panic = "abort"
 
 [dependencies]
 libc = "0.2"
+thiserror = "2"

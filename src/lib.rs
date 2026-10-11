@@ -1,6 +1,7 @@
 mod activity;
 mod agent;
 mod cupti;
+mod error;
 mod launch;
 
 use std::io::Write;

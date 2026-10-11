@@ -2,9 +2,10 @@ use std::ffi::{c_void, CStr};
 use std::io::Write;
 
 use crate::cupti::{sys, CuptiApi};
+use crate::error::Result;
 
 /// Reports every cuLaunchKernel through on_launch
-pub fn start(cupti: &CuptiApi) -> Result<(), String> {
+pub fn start(cupti: &CuptiApi) -> Result<()> {
     let subscriber = cupti.subscribe(on_launch)?;
     cupti.enable_callback(
         subscriber,

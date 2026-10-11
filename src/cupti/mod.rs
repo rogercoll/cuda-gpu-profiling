@@ -3,6 +3,8 @@ pub mod sys;
 use std::ffi::{c_void, CStr};
 use std::sync::OnceLock;
 
+use crate::error::{Error, Result};
+
 // .13 pins the CUDA major version
 const LIB_NAME: &CStr = c"libcupti.so.13";
 
@@ -22,7 +24,7 @@ pub struct CuptiApi {
 
 impl CuptiApi {
     /// Loads CUPTI on first use; later calls return the same instance
-    pub fn get() -> Result<&'static CuptiApi, String> {
+    pub fn get() -> Result<&'static CuptiApi> {
         if let Some(api) = CUPTI_API.get() {
             return Ok(api);
         }
@@ -30,7 +32,7 @@ impl CuptiApi {
         Ok(CUPTI_API.get_or_init(|| api))
     }
 
-    fn load() -> Result<Self, String> {
+    fn load() -> Result<Self> {
         let handle = open()?;
         unsafe {
             Ok(Self {
@@ -45,7 +47,7 @@ impl CuptiApi {
         }
     }
 
-    pub fn version(&self) -> Result<u32, String> {
+    pub fn version(&self) -> Result<u32> {
         let mut v = 0;
         check(unsafe { (self.cuptiGetVersion)(&mut v) }, "cuptiGetVersion")?;
         Ok(v)
@@ -54,7 +56,7 @@ impl CuptiApi {
     pub fn subscribe(
         &self,
         callback: sys::CUpti_CallbackFunc,
-    ) -> Result<sys::CUpti_SubscriberHandle, String> {
+    ) -> Result<sys::CUpti_SubscriberHandle> {
         let mut subscriber = std::ptr::null_mut();
         check(
             unsafe { (self.cuptiSubscribe)(&mut subscriber, callback, std::ptr::null_mut()) },
@@ -68,7 +70,7 @@ impl CuptiApi {
         subscriber: sys::CUpti_SubscriberHandle,
         domain: sys::CUpti_CallbackDomain,
         cbid: sys::CUpti_CallbackId,
-    ) -> Result<(), String> {
+    ) -> Result<()> {
         check(
             unsafe { (self.cuptiEnableCallback)(1, subscriber, domain, cbid) },
             "cuptiEnableCallback",
@@ -79,14 +81,14 @@ impl CuptiApi {
         &self,
         request: sys::CUpti_BuffersCallbackRequestFunc,
         complete: sys::CUpti_BuffersCallbackCompleteFunc,
-    ) -> Result<(), String> {
+    ) -> Result<()> {
         check(
             unsafe { (self.cuptiActivityRegisterCallbacks)(request, complete) },
             "cuptiActivityRegisterCallbacks",
         )
     }
 
-    pub fn activity_enable(&self, kind: sys::CUpti_ActivityKind) -> Result<(), String> {
+    pub fn activity_enable(&self, kind: sys::CUpti_ActivityKind) -> Result<()> {
         check(
             unsafe { (self.cuptiActivityEnable)(kind) },
             "cuptiActivityEnable",
@@ -104,7 +106,7 @@ impl CuptiApi {
         (self.cuptiActivityGetNextRecord)(buffer, valid_size, record) == sys::CUPTI_SUCCESS
     }
 
-    pub fn activity_flush_all(&self, flag: sys::CUpti_ActivityFlag) -> Result<(), String> {
+    pub fn activity_flush_all(&self, flag: sys::CUpti_ActivityFlag) -> Result<()> {
         check(
             unsafe { (self.cuptiActivityFlushAll)(flag) },
             "cuptiActivityFlushAll",
@@ -113,7 +115,7 @@ impl CuptiApi {
 }
 
 // Never dlclose'd: CUPTI must stay loaded
-fn open() -> Result<*mut c_void, String> {
+fn open() -> Result<*mut c_void> {
     unsafe {
         // Reuse it if the app already loaded CUPTI
         let mut handle = libc::dlopen(LIB_NAME.as_ptr(), libc::RTLD_NOLOAD | libc::RTLD_LAZY);
@@ -122,7 +124,7 @@ fn open() -> Result<*mut c_void, String> {
             handle = libc::dlopen(LIB_NAME.as_ptr(), libc::RTLD_LOCAL | libc::RTLD_LAZY);
         }
         if handle.is_null() {
-            return Err(last_error());
+            return Err(Error::Load(last_error()));
         }
         Ok(handle)
     }
@@ -140,18 +142,21 @@ fn last_error() -> String {
 }
 
 // dlsym + cast to a typed fn pointer
-unsafe fn symbol<T>(handle: *mut c_void, name: &CStr) -> Result<T, String> {
+unsafe fn symbol<T>(handle: *mut c_void, name: &CStr) -> Result<T> {
     let sym = libc::dlsym(handle, name.as_ptr());
     if sym.is_null() {
-        return Err(last_error());
+        return Err(Error::Symbol {
+            name: name.to_string_lossy().into_owned(),
+            reason: last_error(),
+        });
     }
     Ok(std::mem::transmute_copy(&sym))
 }
 
 // Turns a CUptiResult into a Result
-fn check(result: sys::CUptiResult, what: &str) -> Result<(), String> {
+fn check(result: sys::CUptiResult, function: &'static str) -> Result<()> {
     match result {
         sys::CUPTI_SUCCESS => Ok(()),
-        err => Err(format!("{what} failed: {err}")),
+        code => Err(Error::Cupti { function, code }),
     }
 }
