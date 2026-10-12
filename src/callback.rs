@@ -5,6 +5,7 @@ use crate::activity;
 use crate::agent::Agent;
 use crate::cupti::{sys, CuptiApi};
 use crate::error::Result;
+use crate::probes;
 
 // Driver calls that return once the app's GPU work has finished
 const SYNC_CBIDS: [sys::CUpti_CallbackId; 5] = [
@@ -53,6 +54,7 @@ unsafe extern "C" fn on_driver_api(
                     activity::monotonic_ns()
                 );
             }
+            probes::launch(data.correlationId);
             agent.on_launch();
         }
         (_, sys::CUPTI_API_EXIT) if SYNC_CBIDS.contains(&cbid) => agent.on_sync(),

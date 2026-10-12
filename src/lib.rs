@@ -3,6 +3,7 @@ mod agent;
 mod callback;
 mod cupti;
 mod error;
+mod probes;
 
 use std::io::Write;
 
