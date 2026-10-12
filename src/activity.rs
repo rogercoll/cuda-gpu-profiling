@@ -4,6 +4,7 @@ use std::io::Write;
 use crate::agent::Agent;
 use crate::cupti::{sys, CuptiApi};
 use crate::error::Result;
+use crate::probes;
 
 // Small on purpose: ~500 kernel records each, so buffers fill and
 // come back sooner
@@ -58,7 +59,16 @@ unsafe extern "C" fn on_buffer_complete(
             .activity_next_record(buffer, valid_size, &mut record)
         {
             if (*record).kind == sys::CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL {
-                print_kernel(&*(record as *const sys::CUpti_ActivityKernel13));
+                let k = &*(record as *const sys::CUpti_ActivityKernel13);
+                print_kernel(k);
+                probes::kernel(
+                    k.correlationId,
+                    k.start,
+                    k.end,
+                    k.deviceId,
+                    k.streamId,
+                    k.name,
+                );
                 kernels += 1;
             }
         }
