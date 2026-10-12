@@ -13,5 +13,7 @@ panic = "abort"
 panic = "abort"
 
 [dependencies]
+env_logger = { version = "0.11", default-features = false }
 libc = "0.2"
+log = "0.4"
 thiserror = "2"

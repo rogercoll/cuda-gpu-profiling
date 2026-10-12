@@ -5,8 +5,6 @@ mod cupti;
 mod error;
 mod probes;
 
-use std::io::Write;
-
 use agent::Agent;
 
 /// Called by the CUDA driver after it loads this library through
@@ -15,11 +13,15 @@ use agent::Agent;
 #[no_mangle]
 #[allow(non_snake_case)]
 pub extern "C" fn InitializeInjection() -> i32 {
-    // writeln! instead of eprintln!: eprintln! panics if stderr is closed,
-    // and with panic = "abort" that would kill the host application.
-    let _ = writeln!(std::io::stderr(), "agent loaded");
+    // Our own variable: RUST_LOG belongs to the host app if it is Rust
+    let _ = env_logger::Builder::from_env(
+        env_logger::Env::new().filter_or("CUDAPROFILING_LOG", "warn"),
+    )
+    .try_init();
+
+    log::info!("agent loaded");
     if let Err(e) = Agent::init().and_then(|agent| agent.start()) {
-        let _ = writeln!(std::io::stderr(), "agent: {e}");
+        log::error!("agent: {e}");
     }
     1
 }

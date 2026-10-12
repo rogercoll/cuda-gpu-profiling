@@ -1,4 +1,3 @@
-use std::io::Write;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
 
@@ -37,11 +36,9 @@ impl Agent {
 
     /// Starts launch and activity tracing
     pub fn start(&self) -> Result<()> {
-        let _ = writeln!(
-            std::io::stderr(),
-            "cupti api version {}",
-            self.cupti.version()?
-        );
+        // Outside the macro: disabled log levels skip evaluating arguments
+        let version = self.cupti.version()?;
+        log::info!("cupti api version {version}");
         // driver API callbacks: kernel launches and GPU syncs
         callback::start(&self.cupti)?;
         // asynchronous GPU kernel activity

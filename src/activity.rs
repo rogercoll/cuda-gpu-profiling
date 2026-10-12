@@ -1,5 +1,4 @@
 use std::ffi::{c_void, CStr};
-use std::io::Write;
 
 use crate::agent::Agent;
 use crate::cupti::{sys, CuptiApi};
@@ -83,8 +82,7 @@ unsafe fn print_kernel(k: &sys::CUpti_ActivityKernel13) {
     } else {
         CStr::from_ptr(k.name).to_string_lossy()
     };
-    let _ = writeln!(
-        std::io::stderr(),
+    log::debug!(
         "kernel: {name} (correlation {}) start {}, {} ns, device {} stream {}",
         k.correlationId,
         k.start,
