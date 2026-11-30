@@ -3,6 +3,7 @@ use std::ffi::{c_void, CStr};
 use crate::agent::Agent;
 use crate::cupti::{sys, CuptiApi};
 use crate::error::Result;
+use crate::event::{Event, Kind, Payload};
 use crate::probes;
 
 // Small on purpose: ~500 kernel records each, so buffers fill and
@@ -11,23 +12,11 @@ const BUFFER_SIZE: usize = 128 * 1024;
 
 /// Records every kernel execution and prints it when CUPTI hands it back
 pub fn start(cupti: &CuptiApi) -> Result<()> {
-    // Same clock as eBPF's bpf_ktime_get_ns(); must come before activity_enable
-    cupti.activity_register_timestamp_callback(monotonic_ns)?;
     // Callbacks must be registered before enabling a kind
     cupti.activity_register_callbacks(on_buffer_request, on_buffer_complete)?;
     cupti.activity_enable(sys::CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL)?;
     unsafe { libc::atexit(flush_at_exit) };
     Ok(())
-}
-
-// CLOCK_MONOTONIC in ns (CUPTI's default is CLOCK_REALTIME)
-pub extern "C" fn monotonic_ns() -> u64 {
-    let mut ts = libc::timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
-    };
-    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
-    ts.tv_sec as u64 * 1_000_000_000 + ts.tv_nsec as u64
 }
 
 // CUPTI asks for an empty buffer
@@ -59,37 +48,36 @@ unsafe extern "C" fn on_buffer_complete(
         {
             if (*record).kind == sys::CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL {
                 let k = &*(record as *const sys::CUpti_ActivityKernel13);
-                print_kernel(k);
-                probes::kernel(
+                let name = if k.name.is_null() {
+                    &[][..]
+                } else {
+                    CStr::from_ptr(k.name).to_bytes()
+                };
+                let duration_ns = k.end.saturating_sub(k.start);
+                log::debug!(
+                    "kernel: {} (correlation {}) {duration_ns} ns, device {}",
+                    String::from_utf8_lossy(name),
                     k.correlationId,
-                    k.start,
-                    k.end,
-                    k.deviceId,
-                    k.streamId,
-                    k.name,
+                    k.deviceId
                 );
+                let payload = Payload {
+                    name: name.to_vec(),
+                    duration_ns,
+                    gpu_index: u64::from(k.deviceId) + 1,
+                    ..Default::default()
+                };
+                probes::event(&Event::work(
+                    Kind::Kernel,
+                    k.correlationId.into(),
+                    1,
+                    payload,
+                ));
                 kernels += 1;
             }
         }
         agent.on_kernels_delivered(kernels);
     }
     libc::free(buffer as *mut c_void);
-}
-
-unsafe fn print_kernel(k: &sys::CUpti_ActivityKernel13) {
-    let name = if k.name.is_null() {
-        "?".into()
-    } else {
-        CStr::from_ptr(k.name).to_string_lossy()
-    };
-    log::debug!(
-        "kernel: {name} (correlation {}) start {}, {} ns, device {} stream {}",
-        k.correlationId,
-        k.start,
-        k.end.saturating_sub(k.start),
-        k.deviceId,
-        k.streamId
-    );
 }
 
 // Deliver records still sitting in CUPTI's buffers

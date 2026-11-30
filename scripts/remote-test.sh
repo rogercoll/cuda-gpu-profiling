@@ -15,6 +15,8 @@ APPS="${APPS:-pipeline}"
 cd "$(dirname "$0")/.."
 
 cargo build
+# The profiler refuses a producer that fires the probe from more than one place
+[ "$(readelf -n target/debug/libcudaprofiling.so | grep -c 'Name: event')" = 1 ]
 # Upload next to the old files and move them into place below: a new inode
 # per deploy, so running processes keep their file and the profiler's USDT
 # cache (keyed by inode) never returns stale probe offsets.
@@ -30,7 +32,7 @@ mv .upload/* .
 /usr/local/cuda/bin/nvcc -O2 -o pipeline pipeline.cu
 /usr/local/cuda/bin/nvcc -O2 -o inference inference.cu
 export CUDAPROFILING_LOG=${CUDAPROFILING_LOG:-info}
-export LD_LIBRARY_PATH=/usr/local/cuda/extras/CUPTI/lib64
+export LD_LIBRARY_PATH=/usr/local/cuda/lib64
 export CUDA_INJECTION64_PATH=\$PWD/libcudaprofiling.so
 # Stop the apps when this script ends (Ctrl-C, disconnect or error)
 trap 'pkill -P \$\$' EXIT

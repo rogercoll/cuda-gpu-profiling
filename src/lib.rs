@@ -3,6 +3,7 @@ mod agent;
 mod callback;
 mod cupti;
 mod error;
+mod event;
 mod probes;
 
 use agent::Agent;

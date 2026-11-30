@@ -16,10 +16,10 @@ cd "$(dirname "$0")/.."
 
 ssh "$GPU_HOST" mkdir -p "$REMOTE_DIR"
 scp -q "$PROFILER_DIR/otelcol-ebpf-profiler" \
-  "$PROFILER_DIR/cmd/otelcol-ebpf-profiler/cuda.example.yaml" \
+  "$PROFILER_DIR/cmd/otelcol-ebpf-profiler/gpu.example.yaml" \
   "$GPU_HOST:$REMOTE_DIR/"
 
 # -R: connections to OTLP_PORT on the VM are forwarded to this machine.
 # -t: allocate a terminal, so sudo can prompt and Ctrl-C stops the collector.
 ssh -t -R "$OTLP_PORT:127.0.0.1:$OTLP_PORT" "$GPU_HOST" \
-  "cd $REMOTE_DIR && sudo ./otelcol-ebpf-profiler --config cuda.example.yaml --feature-gates=+service.profilesSupport"
+  "cd $REMOTE_DIR && sudo ./otelcol-ebpf-profiler --config gpu.example.yaml --feature-gates=+service.profilesSupport"
