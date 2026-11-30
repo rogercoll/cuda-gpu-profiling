@@ -1,9 +1,9 @@
 use std::ffi::{c_void, CStr};
 
-use crate::activity;
 use crate::agent::Agent;
 use crate::cupti::{sys, CuptiApi};
 use crate::error::Result;
+use crate::event::{Event, Kind};
 use crate::probes;
 
 // Driver calls that return once the app's GPU work has finished
@@ -46,13 +46,9 @@ unsafe extern "C" fn on_driver_api(
         (sys::CUPTI_DRIVER_TRACE_CBID_cuLaunchKernel, sys::CUPTI_API_ENTER) => {
             if !data.symbolName.is_null() {
                 let name = CStr::from_ptr(data.symbolName).to_string_lossy();
-                log::debug!(
-                    "launch: {name} (correlation {}) at {}",
-                    data.correlationId,
-                    activity::monotonic_ns()
-                );
+                log::debug!("launch: {name} (correlation {})", data.correlationId);
             }
-            probes::launch(data.correlationId);
+            probes::event(&Event::new(Kind::Launch, data.correlationId.into(), 1));
             agent.on_launch();
         }
         (_, sys::CUPTI_API_EXIT) if SYNC_CBIDS.contains(&cbid) => agent.on_sync(),

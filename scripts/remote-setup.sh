@@ -14,7 +14,8 @@ curl -fsSLO https://developer.download.nvidia.com/compute/cuda/repos/debian13/x8
 sudo dpkg -i cuda-keyring_1.1-1_all.deb
 sudo apt-get update
 sudo apt-get install -y \
-    linux-headers-\$(uname -r) \
+    linux-image-cloud-amd64 \
+    linux-headers-cloud-amd64 \
     nvidia-open \
     cuda-nvcc-$CUDA_VERSION \
     cuda-cudart-dev-$CUDA_VERSION \

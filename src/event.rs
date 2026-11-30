@@ -16,11 +16,6 @@ const RUNTIME_CUDA: u64 = 1;
 pub enum Kind {
     Launch = 1,
     Kernel = 2,
-    Fill = 3,
-    CopyHtoD = 4,
-    CopyDtoH = 5,
-    CopyDtoD = 6,
-    CopyHtoH = 7,
 }
 
 // The contract's Payload message, with the fields this agent sends. Zero and
@@ -32,8 +27,6 @@ pub struct Payload {
     pub name: Vec<u8>,
     #[prost(uint64, tag = "4")]
     pub duration_ns: u64,
-    #[prost(uint64, tag = "5")]
-    pub bytes: u64,
     // Always CUDA, set by Event::work.
     #[prost(uint64, tag = "6")]
     pub runtime: u64,

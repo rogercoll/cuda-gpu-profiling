@@ -1,14 +1,11 @@
-//! USDT probes the profiler attaches to.
+//! The otel_gpu_v1:event USDT probe the profiler attaches to.
 
-use std::ffi::c_char;
+use crate::event::Event;
 
-// Why not the `probe` crate: it lets the compiler pick each argument's
-// register (`in(reg)`) and records the choice in the note. The profiler reads
-// USDT arguments from fixed calling-convention registers instead (as the
-// memory-profiling USDT support does), because reading per-site register specs
-// needs bpf_get_attach_cookie (Linux 5.15) and the profiler supports 5.10.
-// So arguments are pinned to rdi, rsi, rdx, rcx, r8, r9 (x86_64) or x0..x5
-// (aarch64), and the note still describes them for other tools (bpftrace).
+// The contract pins the event pointer to rax (x86_64) or x0 (aarch64), so the
+// profiler never has to decode where a compiler put it; it refuses any other
+// register. Hence asm instead of the `probe` crate, which lets the compiler
+// pick it.
 #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
 compile_error!("USDT probes are only implemented for x86_64 and aarch64");
 
@@ -28,7 +25,7 @@ macro_rules! sdt {
                 "993: .8byte 990b",                // probe address
                 ".8byte _.stapsdt.base",           // for prelink adjustment
                 ".8byte 0",                        // no semaphore
-                ".asciz \"gpuprofiling\"",         // provider
+                ".asciz \"otel_gpu_v1\"",          // provider
                 concat!(".asciz \"", $name, "\""),
                 concat!(".asciz \"", $args, "\""),
                 "994: .balign 4",
@@ -47,37 +44,16 @@ macro_rules! sdt {
     };
 }
 
-// Fired on the app thread at each kernel launch: eBPF captures the CPU
-// stack here and keys it by correlation_id
-pub fn launch(correlation_id: u32) {
+// The only site firing the probe: the profiler refuses a library with more,
+// so the compiler must not inline or copy it.
+#[inline(never)]
+pub fn event(event: &Event) {
     #[cfg(target_arch = "x86_64")]
-    sdt!("launch", "8@%rdi",
-        in("rdi") correlation_id as u64,
+    sdt!("event", "8@%rax",
+        in("rax") event as *const Event,
         options(att_syntax, readonly, nostack, preserves_flags));
     #[cfg(target_arch = "aarch64")]
-    sdt!("launch", "8@x0",
-        in("x0") correlation_id as u64,
-        options(readonly, nostack, preserves_flags));
-}
-
-// Fired once per kernel record CUPTI delivers. Joins its launch through
-// correlation_id; times are CLOCK_MONOTONIC ns
-pub fn kernel(
-    correlation_id: u32,
-    start: u64,
-    end: u64,
-    device_id: u32,
-    stream_id: u32,
-    name: *const c_char,
-) {
-    #[cfg(target_arch = "x86_64")]
-    sdt!("kernel", "8@%rdi 8@%rsi 8@%rdx 8@%rcx 8@%r8 8@%r9",
-        in("rdi") correlation_id as u64, in("rsi") start, in("rdx") end,
-        in("rcx") device_id as u64, in("r8") stream_id as u64, in("r9") name as u64,
-        options(att_syntax, readonly, nostack, preserves_flags));
-    #[cfg(target_arch = "aarch64")]
-    sdt!("kernel", "8@x0 8@x1 8@x2 8@x3 8@x4 8@x5",
-        in("x0") correlation_id as u64, in("x1") start, in("x2") end,
-        in("x3") device_id as u64, in("x4") stream_id as u64, in("x5") name as u64,
+    sdt!("event", "8@x0",
+        in("x0") event as *const Event,
         options(readonly, nostack, preserves_flags));
 }

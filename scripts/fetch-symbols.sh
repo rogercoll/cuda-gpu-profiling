@@ -17,7 +17,7 @@ mapfile -t files < <(ssh "$GPU_HOST" bash -s <<EOF
 readlink -f "\$HOME/$REMOTE_DIR/vecadd"
 readlink -f /lib/x86_64-linux-gnu/libc.so.6
 readlink -f /usr/lib/x86_64-linux-gnu/libcuda.so.1
-readlink -f /usr/local/cuda/extras/CUPTI/lib64/libcupti.so.13
+readlink -f /usr/local/cuda/lib64/libcupti.so.13
 EOF
 )
 
