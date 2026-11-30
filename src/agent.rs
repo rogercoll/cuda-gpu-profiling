@@ -10,8 +10,8 @@ static AGENT: OnceLock<Agent> = OnceLock::new();
 /// Runs inside the CUDA process: wires CUPTI to our launch and activity logic
 pub struct Agent {
     cupti: CuptiApi,
-    // Launched kernels whose activity record hasn't been delivered yet
-    pending_kernels: AtomicU64,
+    // Launched work (kernels, copies, fills) whose record hasn't been delivered
+    pending_work: AtomicU64,
 }
 
 impl Agent {
@@ -19,7 +19,7 @@ impl Agent {
     pub fn init() -> Result<&'static Agent> {
         let agent = Agent {
             cupti: CuptiApi::load()?,
-            pending_kernels: AtomicU64::new(0),
+            pending_work: AtomicU64::new(0),
         };
         Ok(AGENT.get_or_init(|| agent))
     }
@@ -45,27 +45,27 @@ impl Agent {
         activity::start(&self.cupti)
     }
 
-    /// A kernel was launched, so a later sync has something to flush
+    /// GPU work was launched, so a later sync has something to flush
     pub fn on_launch(&self) {
-        self.pending_kernels.fetch_add(1, Ordering::Relaxed);
+        self.pending_work.fetch_add(1, Ordering::Relaxed);
     }
 
-    /// CUPTI delivered `count` kernel records
-    pub fn on_kernels_delivered(&self, count: u64) {
+    /// CUPTI delivered `count` records of work
+    pub fn on_work_delivered(&self, count: u64) {
         // Saturating: one launch can yield several records (e.g. graphs)
         let _ = self
-            .pending_kernels
+            .pending_work
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
                 Some(n.saturating_sub(count))
             });
     }
 
     /// The app finished waiting for the GPU: deliver finished records.
-    // TODO: this flushes on every sync while kernel records are pending. If
+    // TODO: this flushes on every sync while records are pending. If
     // flushing shows up in measurements, batch it (e.g. every N syncs,
     // configured in init()).
     pub fn on_sync(&self) {
-        if self.pending_kernels.load(Ordering::Relaxed) > 0 {
+        if self.pending_work.load(Ordering::Relaxed) > 0 {
             let _ = self.cupti.activity_flush_all(sys::CUPTI_ACTIVITY_FLAG_NONE);
         }
     }

@@ -10,11 +10,14 @@ use crate::probes;
 // come back sooner
 const BUFFER_SIZE: usize = 128 * 1024;
 
-/// Records every kernel execution and prints it when CUPTI hands it back
+/// Records every kernel, memory copy and fill, reported when CUPTI hands
+/// them back
 pub fn start(cupti: &CuptiApi) -> Result<()> {
     // Callbacks must be registered before enabling a kind
     cupti.activity_register_callbacks(on_buffer_request, on_buffer_complete)?;
     cupti.activity_enable(sys::CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL)?;
+    cupti.activity_enable(sys::CUPTI_ACTIVITY_KIND_MEMCPY)?;
+    cupti.activity_enable(sys::CUPTI_ACTIVITY_KIND_MEMSET)?;
     unsafe { libc::atexit(flush_at_exit) };
     Ok(())
 }
@@ -41,41 +44,75 @@ unsafe extern "C" fn on_buffer_complete(
 ) {
     if let Some(agent) = Agent::get() {
         let mut record = std::ptr::null_mut();
-        let mut kernels = 0;
+        let mut delivered = 0;
         while agent
             .cupti()
             .activity_next_record(buffer, valid_size, &mut record)
         {
-            if (*record).kind == sys::CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL {
-                let k = &*(record as *const sys::CUpti_ActivityKernel13);
-                let name = if k.name.is_null() {
-                    &[][..]
-                } else {
-                    CStr::from_ptr(k.name).to_bytes()
-                };
-                let duration_ns = k.end.saturating_sub(k.start);
-                log::debug!(
-                    "kernel: {} (correlation {}) {duration_ns} ns, device {}",
-                    String::from_utf8_lossy(name),
-                    k.correlationId,
-                    k.deviceId
-                );
-                let payload = Payload {
-                    name: name.to_vec(),
-                    duration_ns,
-                    gpu_index: u64::from(k.deviceId) + 1,
-                    ..Default::default()
-                };
-                probes::event(&Event::work(
-                    Kind::Kernel,
-                    k.correlationId.into(),
-                    1,
-                    payload,
-                ));
-                kernels += 1;
-            }
+            let (kind, correlation_id, payload) = match (*record).kind {
+                sys::CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL => {
+                    let k = &*(record as *const sys::CUpti_ActivityKernel13);
+                    let name = if k.name.is_null() {
+                        &[][..]
+                    } else {
+                        CStr::from_ptr(k.name).to_bytes()
+                    };
+                    let payload = Payload {
+                        name: name.to_vec(),
+                        duration_ns: k.end.saturating_sub(k.start),
+                        gpu_index: u64::from(k.deviceId) + 1,
+                        ..Default::default()
+                    };
+                    (Kind::Kernel, k.correlationId, payload)
+                }
+                sys::CUPTI_ACTIVITY_KIND_MEMCPY => {
+                    let m = &*(record as *const sys::CUpti_ActivityMemcpy7);
+                    // Copies from or to CUDA arrays, and between GPUs, count
+                    // as the GPU's memory
+                    let kind = match m.copyKind {
+                        sys::CUPTI_ACTIVITY_MEMCPY_KIND_HTOD
+                        | sys::CUPTI_ACTIVITY_MEMCPY_KIND_HTOA => Kind::CopyHtoD,
+                        sys::CUPTI_ACTIVITY_MEMCPY_KIND_DTOH
+                        | sys::CUPTI_ACTIVITY_MEMCPY_KIND_ATOH => Kind::CopyDtoH,
+                        sys::CUPTI_ACTIVITY_MEMCPY_KIND_DTOD
+                        | sys::CUPTI_ACTIVITY_MEMCPY_KIND_DTOA
+                        | sys::CUPTI_ACTIVITY_MEMCPY_KIND_ATOD
+                        | sys::CUPTI_ACTIVITY_MEMCPY_KIND_ATOA
+                        | sys::CUPTI_ACTIVITY_MEMCPY_KIND_PTOP => Kind::CopyDtoD,
+                        sys::CUPTI_ACTIVITY_MEMCPY_KIND_HTOH => Kind::CopyHtoH,
+                        _ => continue,
+                    };
+                    let payload = Payload {
+                        duration_ns: m.end.saturating_sub(m.start),
+                        bytes: m.bytes,
+                        gpu_index: u64::from(m.deviceId) + 1,
+                        ..Default::default()
+                    };
+                    (kind, m.correlationId, payload)
+                }
+                sys::CUPTI_ACTIVITY_KIND_MEMSET => {
+                    let m = &*(record as *const sys::CUpti_ActivityMemset5);
+                    let payload = Payload {
+                        duration_ns: m.end.saturating_sub(m.start),
+                        bytes: m.bytes,
+                        gpu_index: u64::from(m.deviceId) + 1,
+                        ..Default::default()
+                    };
+                    (Kind::Fill, m.correlationId, payload)
+                }
+                _ => continue,
+            };
+            log::debug!(
+                "{kind:?}: {} (correlation {correlation_id}) {} ns, {} bytes, device {}",
+                String::from_utf8_lossy(&payload.name),
+                payload.duration_ns,
+                payload.bytes,
+                payload.gpu_index - 1
+            );
+            probes::event(&Event::work(kind, correlation_id.into(), 1, payload));
+            delivered += 1;
         }
-        agent.on_kernels_delivered(kernels);
+        agent.on_work_delivered(delivered);
     }
     libc::free(buffer as *mut c_void);
 }

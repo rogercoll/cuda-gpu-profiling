@@ -12,10 +12,15 @@ const RUNTIME_CUDA: u64 = 1;
 
 // What happened. The profiler ignores kinds it does not know.
 #[repr(u16)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum Kind {
     Launch = 1,
     Kernel = 2,
+    Fill = 3,
+    CopyHtoD = 4,
+    CopyDtoH = 5,
+    CopyDtoD = 6,
+    CopyHtoH = 7,
 }
 
 // The contract's Payload message, with the fields this agent sends. Zero and
@@ -27,6 +32,8 @@ pub struct Payload {
     pub name: Vec<u8>,
     #[prost(uint64, tag = "4")]
     pub duration_ns: u64,
+    #[prost(uint64, tag = "5")]
+    pub bytes: u64,
     // Always CUDA, set by Event::work.
     #[prost(uint64, tag = "6")]
     pub runtime: u64,
@@ -114,6 +121,26 @@ mod tests {
         assert_eq!(
             event.payload(),
             [0x12, 0x02, b'k', b'1', 0x20, 0xdc, 0x0b, 0x30, 0x01, 0x38, 0x01]
+        );
+    }
+
+    #[test]
+    fn copy_payload() {
+        let event = Event::work(
+            Kind::CopyHtoD,
+            42,
+            1,
+            Payload {
+                duration_ns: 10,
+                bytes: 1000,
+                gpu_index: 1,
+                ..Default::default()
+            },
+        );
+        assert_eq!(event.kind, 4);
+        assert_eq!(
+            event.payload(),
+            [0x20, 0x0a, 0x28, 0xe8, 0x07, 0x30, 0x01, 0x38, 0x01]
         );
     }
 

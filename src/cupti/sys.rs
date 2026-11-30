@@ -61,6 +61,34 @@ pub const CUPTI_DRIVER_TRACE_CBID_cuGraphLaunch_ptsz: CUpti_CallbackId = 515;
 pub const CUPTI_DRIVER_TRACE_CBID_cuLaunchKernelEx: CUpti_CallbackId = 652;
 pub const CUPTI_DRIVER_TRACE_CBID_cuLaunchKernelEx_ptsz: CUpti_CallbackId = 653;
 pub const CUPTI_DRIVER_TRACE_CBID_cuCtxSynchronize_v2: CUpti_CallbackId = 800;
+pub const CUPTI_DRIVER_TRACE_CBID_cuMemsetD8Async: CUpti_CallbackId = 216;
+pub const CUPTI_DRIVER_TRACE_CBID_cuMemsetD16Async: CUpti_CallbackId = 218;
+pub const CUPTI_DRIVER_TRACE_CBID_cuMemsetD32Async: CUpti_CallbackId = 220;
+pub const CUPTI_DRIVER_TRACE_CBID_cuMemsetD8_v2: CUpti_CallbackId = 249;
+pub const CUPTI_DRIVER_TRACE_CBID_cuMemsetD16_v2: CUpti_CallbackId = 250;
+pub const CUPTI_DRIVER_TRACE_CBID_cuMemsetD32_v2: CUpti_CallbackId = 251;
+pub const CUPTI_DRIVER_TRACE_CBID_cuMemcpyHtoD_v2: CUpti_CallbackId = 276;
+pub const CUPTI_DRIVER_TRACE_CBID_cuMemcpyHtoDAsync_v2: CUpti_CallbackId = 277;
+pub const CUPTI_DRIVER_TRACE_CBID_cuMemcpyDtoH_v2: CUpti_CallbackId = 278;
+pub const CUPTI_DRIVER_TRACE_CBID_cuMemcpyDtoHAsync_v2: CUpti_CallbackId = 279;
+pub const CUPTI_DRIVER_TRACE_CBID_cuMemcpyDtoD_v2: CUpti_CallbackId = 280;
+pub const CUPTI_DRIVER_TRACE_CBID_cuMemcpyDtoDAsync_v2: CUpti_CallbackId = 281;
+pub const CUPTI_DRIVER_TRACE_CBID_cuMemcpy: CUpti_CallbackId = 305;
+pub const CUPTI_DRIVER_TRACE_CBID_cuMemcpyAsync: CUpti_CallbackId = 306;
+pub const CUPTI_DRIVER_TRACE_CBID_cuMemcpyHtoD_v2_ptds: CUpti_CallbackId = 397;
+pub const CUPTI_DRIVER_TRACE_CBID_cuMemcpyDtoH_v2_ptds: CUpti_CallbackId = 398;
+pub const CUPTI_DRIVER_TRACE_CBID_cuMemcpyDtoD_v2_ptds: CUpti_CallbackId = 399;
+pub const CUPTI_DRIVER_TRACE_CBID_cuMemcpy_ptds: CUpti_CallbackId = 408;
+pub const CUPTI_DRIVER_TRACE_CBID_cuMemsetD8_v2_ptds: CUpti_CallbackId = 411;
+pub const CUPTI_DRIVER_TRACE_CBID_cuMemsetD16_v2_ptds: CUpti_CallbackId = 412;
+pub const CUPTI_DRIVER_TRACE_CBID_cuMemsetD32_v2_ptds: CUpti_CallbackId = 413;
+pub const CUPTI_DRIVER_TRACE_CBID_cuMemcpyAsync_ptsz: CUpti_CallbackId = 418;
+pub const CUPTI_DRIVER_TRACE_CBID_cuMemcpyHtoDAsync_v2_ptsz: CUpti_CallbackId = 421;
+pub const CUPTI_DRIVER_TRACE_CBID_cuMemcpyDtoHAsync_v2_ptsz: CUpti_CallbackId = 422;
+pub const CUPTI_DRIVER_TRACE_CBID_cuMemcpyDtoDAsync_v2_ptsz: CUpti_CallbackId = 423;
+pub const CUPTI_DRIVER_TRACE_CBID_cuMemsetD8Async_ptsz: CUpti_CallbackId = 428;
+pub const CUPTI_DRIVER_TRACE_CBID_cuMemsetD16Async_ptsz: CUpti_CallbackId = 429;
+pub const CUPTI_DRIVER_TRACE_CBID_cuMemsetD32Async_ptsz: CUpti_CallbackId = 430;
 
 // Function pointer types for dlsym, named <function>_t
 pub type cuptiGetVersion_t = unsafe extern "C" fn(version: *mut u32) -> CUptiResult;
@@ -78,7 +106,52 @@ pub type cuptiEnableCallback_t = unsafe extern "C" fn(
 
 // cupti_activity.h
 pub type CUpti_ActivityKind = u32;
+pub const CUPTI_ACTIVITY_KIND_MEMCPY: CUpti_ActivityKind = 1;
+pub const CUPTI_ACTIVITY_KIND_MEMSET: CUpti_ActivityKind = 2;
 pub const CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL: CUpti_ActivityKind = 10;
+
+pub type CUpti_ActivityMemcpyKind = u8;
+pub const CUPTI_ACTIVITY_MEMCPY_KIND_HTOD: CUpti_ActivityMemcpyKind = 1;
+pub const CUPTI_ACTIVITY_MEMCPY_KIND_DTOH: CUpti_ActivityMemcpyKind = 2;
+pub const CUPTI_ACTIVITY_MEMCPY_KIND_HTOA: CUpti_ActivityMemcpyKind = 3;
+pub const CUPTI_ACTIVITY_MEMCPY_KIND_ATOH: CUpti_ActivityMemcpyKind = 4;
+pub const CUPTI_ACTIVITY_MEMCPY_KIND_ATOA: CUpti_ActivityMemcpyKind = 5;
+pub const CUPTI_ACTIVITY_MEMCPY_KIND_ATOD: CUpti_ActivityMemcpyKind = 6;
+pub const CUPTI_ACTIVITY_MEMCPY_KIND_DTOA: CUpti_ActivityMemcpyKind = 7;
+pub const CUPTI_ACTIVITY_MEMCPY_KIND_DTOD: CUpti_ActivityMemcpyKind = 8;
+pub const CUPTI_ACTIVITY_MEMCPY_KIND_HTOH: CUpti_ActivityMemcpyKind = 9;
+pub const CUPTI_ACTIVITY_MEMCPY_KIND_PTOP: CUpti_ActivityMemcpyKind = 10;
+
+// Prefix up to correlationId
+#[repr(C)]
+pub struct CUpti_ActivityMemcpy7 {
+    pub kind: CUpti_ActivityKind,
+    pub copyKind: CUpti_ActivityMemcpyKind,
+    pub srcKind: u8,
+    pub dstKind: u8,
+    pub flags: u8,
+    pub bytes: u64,
+    pub start: u64,
+    pub end: u64,
+    pub deviceId: u32,
+    pub contextId: u32,
+    pub streamId: u32,
+    pub correlationId: u32,
+}
+
+// Prefix up to correlationId
+#[repr(C)]
+pub struct CUpti_ActivityMemset5 {
+    pub kind: CUpti_ActivityKind,
+    pub value: u32,
+    pub bytes: u64,
+    pub start: u64,
+    pub end: u64,
+    pub deviceId: u32,
+    pub contextId: u32,
+    pub streamId: u32,
+    pub correlationId: u32,
+}
 
 pub type CUpti_ActivityFlag = u32;
 pub const CUPTI_ACTIVITY_FLAG_NONE: CUpti_ActivityFlag = 0;
