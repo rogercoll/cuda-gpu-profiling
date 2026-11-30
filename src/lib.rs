@@ -3,6 +3,9 @@ mod agent;
 mod callback;
 mod cupti;
 mod error;
+// Not fired yet: the probe switches to otel_gpu_v1 in the next change.
+#[allow(dead_code)]
+mod event;
 mod probes;
 
 use agent::Agent;
