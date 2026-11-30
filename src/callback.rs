@@ -6,6 +6,23 @@ use crate::error::Result;
 use crate::event::{Event, Kind};
 use crate::probes;
 
+// Driver calls that start GPU work. Runtime calls (cudaLaunchKernel, …) go
+// through them with the same correlation ID. cuLaunchHostFunc runs on the CPU.
+const LAUNCH_CBIDS: [sys::CUpti_CallbackId; 12] = [
+    sys::CUPTI_DRIVER_TRACE_CBID_cuLaunch,
+    sys::CUPTI_DRIVER_TRACE_CBID_cuLaunchGrid,
+    sys::CUPTI_DRIVER_TRACE_CBID_cuLaunchGridAsync,
+    sys::CUPTI_DRIVER_TRACE_CBID_cuLaunchKernel,
+    sys::CUPTI_DRIVER_TRACE_CBID_cuLaunchKernel_ptsz,
+    sys::CUPTI_DRIVER_TRACE_CBID_cuLaunchCooperativeKernel,
+    sys::CUPTI_DRIVER_TRACE_CBID_cuLaunchCooperativeKernel_ptsz,
+    sys::CUPTI_DRIVER_TRACE_CBID_cuLaunchCooperativeKernelMultiDevice,
+    sys::CUPTI_DRIVER_TRACE_CBID_cuGraphLaunch,
+    sys::CUPTI_DRIVER_TRACE_CBID_cuGraphLaunch_ptsz,
+    sys::CUPTI_DRIVER_TRACE_CBID_cuLaunchKernelEx,
+    sys::CUPTI_DRIVER_TRACE_CBID_cuLaunchKernelEx_ptsz,
+];
+
 // Driver calls that return once the app's GPU work has finished
 const SYNC_CBIDS: [sys::CUpti_CallbackId; 5] = [
     sys::CUPTI_DRIVER_TRACE_CBID_cuCtxSynchronize,
@@ -19,16 +36,12 @@ const SYNC_CBIDS: [sys::CUpti_CallbackId; 5] = [
 /// driver calls we handle
 pub fn start(cupti: &CuptiApi) -> Result<()> {
     let subscriber = cupti.subscribe(on_driver_api)?;
-    let domain = sys::CUPTI_CB_DOMAIN_DRIVER_API;
-    cupti.enable_callback(
-        subscriber,
-        domain,
-        sys::CUPTI_DRIVER_TRACE_CBID_cuLaunchKernel,
-    )?;
-    for cbid in SYNC_CBIDS {
-        cupti.enable_callback(subscriber, domain, cbid)?;
-    }
-    Ok(())
+    LAUNCH_CBIDS
+        .iter()
+        .chain(&SYNC_CBIDS)
+        .try_for_each(|&cbid| {
+            cupti.enable_callback(subscriber, sys::CUPTI_CB_DOMAIN_DRIVER_API, cbid)
+        })
 }
 
 // Called by CUPTI on enter and exit of every enabled driver call
@@ -42,8 +55,8 @@ unsafe extern "C" fn on_driver_api(
     let Some(agent) = Agent::get() else {
         return;
     };
-    match (cbid, data.callbackSite) {
-        (sys::CUPTI_DRIVER_TRACE_CBID_cuLaunchKernel, sys::CUPTI_API_ENTER) => {
+    match data.callbackSite {
+        sys::CUPTI_API_ENTER if LAUNCH_CBIDS.contains(&cbid) => {
             if !data.symbolName.is_null() {
                 let name = CStr::from_ptr(data.symbolName).to_string_lossy();
                 log::debug!("launch: {name} (correlation {})", data.correlationId);
@@ -51,7 +64,7 @@ unsafe extern "C" fn on_driver_api(
             probes::event(&Event::new(Kind::Launch, data.correlationId.into(), 1));
             agent.on_launch();
         }
-        (_, sys::CUPTI_API_EXIT) if SYNC_CBIDS.contains(&cbid) => agent.on_sync(),
+        sys::CUPTI_API_EXIT if SYNC_CBIDS.contains(&cbid) => agent.on_sync(),
         _ => {}
     }
 }

@@ -11,9 +11,11 @@ GPU execution, and reports them to the OTel eBPF profiler as a producer of the
 1. **Injection.** The CUDA driver loads `libcudaprofiling.so` when
    `CUDA_INJECTION64_PATH` points to it and calls `InitializeInjection`.
    CUPTI (`libcupti.so.13`) is loaded with `dlopen`, not linked.
-2. **Launches (CPU side).** A CUPTI callback on `cuLaunchKernel` fires the
-   USDT probe `otel_gpu_v1:event` with a `LAUNCH` event on the app thread,
-   where the profiler captures the CPU stack.
+2. **Launches (CPU side).** A CUPTI callback on the driver's launch calls
+   (`cuLaunchKernel`, `cuLaunchKernelEx`, cooperative and graph launches, found
+   by name so new variants are tracked too) fires the USDT probe
+   `otel_gpu_v1:event` with a `LAUNCH` event on the app thread, where the
+   profiler captures the CPU stack.
 3. **Kernels (GPU side).** CUPTI activity records give each kernel's start
    and end on the GPU. Records are flushed when the app synchronizes
    (`cuCtx/Stream/EventSynchronize`) and at exit, and each one fires a
@@ -31,10 +33,8 @@ contract requires, from a single site.
 - [ ] Rate-limit launches for high launch rates (e.g. PyTorch), and only emit
       kernel records of sampled launches
 - [ ] Enable on attach: USDT semaphores, idle CUPTI when nobody listens
-- [ ] More launch APIs: `cuLaunchKernelEx`, `_ptsz`, cooperative, CUDA graphs
 - [ ] Flush on implicit syncs (blocking memcpy)
 - [ ] Error probe, so the profiler sees agent failures
 - [ ] CUDA 12 (`libcupti.so.12`)
-- [ ] PyTorch test app
 - [ ] Tests with mock CUPTI (no GPU needed)
 - [ ] PC sampling: stall reasons and cubin export (phase 2)
