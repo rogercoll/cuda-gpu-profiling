@@ -2,6 +2,8 @@ mod activity;
 mod agent;
 mod callback;
 mod cupti;
+mod device;
+mod dl;
 mod error;
 mod event;
 mod probes;

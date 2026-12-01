@@ -49,7 +49,7 @@ unsafe extern "C" fn on_buffer_complete(
             .cupti()
             .activity_next_record(buffer, valid_size, &mut record)
         {
-            let (kind, correlation_id, payload) = match (*record).kind {
+            let (kind, correlation_id, device_id, payload) = match (*record).kind {
                 sys::CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL => {
                     let k = &*(record as *const sys::CUpti_ActivityKernel13);
                     let name = if k.name.is_null() {
@@ -60,10 +60,9 @@ unsafe extern "C" fn on_buffer_complete(
                     let payload = Payload {
                         name: name.to_vec(),
                         duration_ns: k.end.saturating_sub(k.start),
-                        gpu_index: u64::from(k.deviceId) + 1,
                         ..Default::default()
                     };
-                    (Kind::Kernel, k.correlationId, payload)
+                    (Kind::Kernel, k.correlationId, k.deviceId, payload)
                 }
                 sys::CUPTI_ACTIVITY_KIND_MEMCPY => {
                     let m = &*(record as *const sys::CUpti_ActivityMemcpy7);
@@ -85,30 +84,36 @@ unsafe extern "C" fn on_buffer_complete(
                     let payload = Payload {
                         duration_ns: m.end.saturating_sub(m.start),
                         bytes: m.bytes,
-                        gpu_index: u64::from(m.deviceId) + 1,
                         ..Default::default()
                     };
-                    (kind, m.correlationId, payload)
+                    (kind, m.correlationId, m.deviceId, payload)
                 }
                 sys::CUPTI_ACTIVITY_KIND_MEMSET => {
                     let m = &*(record as *const sys::CUpti_ActivityMemset5);
                     let payload = Payload {
                         duration_ns: m.end.saturating_sub(m.start),
                         bytes: m.bytes,
-                        gpu_index: u64::from(m.deviceId) + 1,
                         ..Default::default()
                     };
-                    (Kind::Fill, m.correlationId, payload)
+                    (Kind::Fill, m.correlationId, m.deviceId, payload)
                 }
                 _ => continue,
             };
             log::debug!(
-                "{kind:?}: {} (correlation {correlation_id}) {} ns, {} bytes, device {}",
+                "{kind:?}: {} (correlation {correlation_id}) {} ns, {} bytes, device {device_id}",
                 String::from_utf8_lossy(&payload.name),
                 payload.duration_ns,
                 payload.bytes,
-                payload.gpu_index - 1
             );
+            // Every event names its GPU, so the profiler needs no state for it
+            let payload = match agent.device(device_id) {
+                Some(device) => Payload {
+                    gpu: device.uuid,
+                    gpu_name: device.name,
+                    ..payload
+                },
+                None => payload,
+            };
             probes::event(&Event::work(kind, correlation_id.into(), 1, payload));
             delivered += 1;
         }

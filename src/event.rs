@@ -27,6 +27,9 @@ pub enum Kind {
 // empty fields are left out of the encoding.
 #[derive(Clone, PartialEq, Message)]
 pub struct Payload {
+    // The UUID of the GPU that did the work (hw.id)
+    #[prost(string, tag = "1")]
+    pub gpu: String,
     // Bytes, not a string: kernel names need not be UTF-8, and a cut one may not be.
     #[prost(bytes = "vec", tag = "2")]
     pub name: Vec<u8>,
@@ -37,9 +40,10 @@ pub struct Payload {
     // Always CUDA, set by Event::work.
     #[prost(uint64, tag = "6")]
     pub runtime: u64,
-    // The GPU's index in the process, from 1.
-    #[prost(uint64, tag = "7")]
-    pub gpu_index: u64,
+    // The name of the GPU that did the work (hw.name).
+    // Not in the otel_gpu_v1 contract yet: proposed on the RFC.
+    #[prost(string, tag = "8")]
+    pub gpu_name: String,
 }
 
 #[repr(C)]
@@ -112,15 +116,19 @@ mod tests {
             42,
             1,
             Payload {
+                gpu: "GPU-x".into(),
                 name: b"k1".to_vec(),
                 duration_ns: 1500,
-                gpu_index: 1,
+                gpu_name: "T4".into(),
                 ..Default::default()
             },
         );
         assert_eq!(
             event.payload(),
-            [0x12, 0x02, b'k', b'1', 0x20, 0xdc, 0x0b, 0x30, 0x01, 0x38, 0x01]
+            [
+                0x0a, 0x05, b'G', b'P', b'U', b'-', b'x', 0x12, 0x02, b'k', b'1', 0x20, 0xdc, 0x0b,
+                0x30, 0x01, 0x42, 0x02, b'T', b'4'
+            ]
         );
     }
 
@@ -133,15 +141,11 @@ mod tests {
             Payload {
                 duration_ns: 10,
                 bytes: 1000,
-                gpu_index: 1,
                 ..Default::default()
             },
         );
         assert_eq!(event.kind, 4);
-        assert_eq!(
-            event.payload(),
-            [0x20, 0x0a, 0x28, 0xe8, 0x07, 0x30, 0x01, 0x38, 0x01]
-        );
+        assert_eq!(event.payload(), [0x20, 0x0a, 0x28, 0xe8, 0x07, 0x30, 0x01]);
     }
 
     #[test]

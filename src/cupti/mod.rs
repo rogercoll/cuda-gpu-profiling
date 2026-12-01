@@ -1,7 +1,8 @@
 pub mod sys;
 
-use std::ffi::{c_void, CStr};
+use std::ffi::CStr;
 
+use crate::dl;
 use crate::error::{Error, Result};
 
 // .13 pins the CUDA major version
@@ -22,16 +23,20 @@ pub struct CuptiApi {
 impl CuptiApi {
     /// dlopens CUPTI and resolves the functions we use
     pub fn load() -> Result<Self> {
-        let handle = open()?;
+        // Never dlclose'd: CUPTI must stay loaded
+        let handle = dl::open(LIB_NAME)?;
         unsafe {
             Ok(Self {
-                cuptiGetVersion: symbol(handle, c"cuptiGetVersion")?,
-                cuptiSubscribe: symbol(handle, c"cuptiSubscribe")?,
-                cuptiEnableCallback: symbol(handle, c"cuptiEnableCallback")?,
-                cuptiActivityRegisterCallbacks: symbol(handle, c"cuptiActivityRegisterCallbacks")?,
-                cuptiActivityEnable: symbol(handle, c"cuptiActivityEnable")?,
-                cuptiActivityGetNextRecord: symbol(handle, c"cuptiActivityGetNextRecord")?,
-                cuptiActivityFlushAll: symbol(handle, c"cuptiActivityFlushAll")?,
+                cuptiGetVersion: dl::symbol(handle, c"cuptiGetVersion")?,
+                cuptiSubscribe: dl::symbol(handle, c"cuptiSubscribe")?,
+                cuptiEnableCallback: dl::symbol(handle, c"cuptiEnableCallback")?,
+                cuptiActivityRegisterCallbacks: dl::symbol(
+                    handle,
+                    c"cuptiActivityRegisterCallbacks",
+                )?,
+                cuptiActivityEnable: dl::symbol(handle, c"cuptiActivityEnable")?,
+                cuptiActivityGetNextRecord: dl::symbol(handle, c"cuptiActivityGetNextRecord")?,
+                cuptiActivityFlushAll: dl::symbol(handle, c"cuptiActivityFlushAll")?,
             })
         }
     }
@@ -101,45 +106,6 @@ impl CuptiApi {
             "cuptiActivityFlushAll",
         )
     }
-}
-
-// Never dlclose'd: CUPTI must stay loaded
-fn open() -> Result<*mut c_void> {
-    unsafe {
-        // Reuse it if the app already loaded CUPTI
-        let mut handle = libc::dlopen(LIB_NAME.as_ptr(), libc::RTLD_NOLOAD | libc::RTLD_LAZY);
-        if handle.is_null() {
-            // Search LD_LIBRARY_PATH and system paths
-            handle = libc::dlopen(LIB_NAME.as_ptr(), libc::RTLD_LOCAL | libc::RTLD_LAZY);
-        }
-        if handle.is_null() {
-            return Err(Error::Load(last_error()));
-        }
-        Ok(handle)
-    }
-}
-
-// Message of the last failed dl* call
-fn last_error() -> String {
-    unsafe {
-        let msg = libc::dlerror();
-        if msg.is_null() {
-            return "unknown dl error".into();
-        }
-        CStr::from_ptr(msg).to_string_lossy().into_owned()
-    }
-}
-
-// dlsym + cast to a typed fn pointer
-unsafe fn symbol<T>(handle: *mut c_void, name: &CStr) -> Result<T> {
-    let sym = libc::dlsym(handle, name.as_ptr());
-    if sym.is_null() {
-        return Err(Error::Symbol {
-            name: name.to_string_lossy().into_owned(),
-            reason: last_error(),
-        });
-    }
-    Ok(std::mem::transmute_copy(&sym))
 }
 
 // Turns a CUptiResult into a Result

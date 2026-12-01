@@ -2,6 +2,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
 
 use crate::cupti::{sys, CuptiApi};
+use crate::device::{Device, Devices};
 use crate::error::Result;
 use crate::{activity, callback};
 
@@ -10,6 +11,7 @@ static AGENT: OnceLock<Agent> = OnceLock::new();
 /// Runs inside the CUDA process: wires CUPTI to our launch and activity logic
 pub struct Agent {
     cupti: CuptiApi,
+    devices: Devices,
     // Launched work (kernels, copies, fills) whose record hasn't been delivered
     pending_work: AtomicU64,
 }
@@ -19,6 +21,7 @@ impl Agent {
     pub fn init() -> Result<&'static Agent> {
         let agent = Agent {
             cupti: CuptiApi::load()?,
+            devices: Devices::load()?,
             pending_work: AtomicU64::new(0),
         };
         Ok(AGENT.get_or_init(|| agent))
@@ -32,6 +35,11 @@ impl Agent {
     /// CUPTI, for callbacks that reach it through the agent
     pub fn cupti(&self) -> &CuptiApi {
         &self.cupti
+    }
+
+    /// The GPU with this CUDA ordinal, as the activity records name it
+    pub fn device(&self, ordinal: u32) -> Option<Device> {
+        self.devices.get(ordinal)
     }
 
     /// Starts launch and activity tracing
