@@ -11,6 +11,10 @@ pub enum Error {
     #[error("dlsym {name}: {reason}")]
     Symbol { name: String, reason: String },
 
+    /// The thread following the profiler could not start
+    #[error("spawn: {0}")]
+    Thread(std::io::Error),
+
     /// A CUPTI call returned something other than CUPTI_SUCCESS
     #[error("{function} failed with CUPTI error {code}")]
     Cupti {

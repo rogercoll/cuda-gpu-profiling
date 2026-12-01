@@ -16,6 +16,7 @@ pub struct CuptiApi {
     cuptiEnableCallback: sys::cuptiEnableCallback_t,
     cuptiActivityRegisterCallbacks: sys::cuptiActivityRegisterCallbacks_t,
     cuptiActivityEnable: sys::cuptiActivityEnable_t,
+    cuptiActivityDisable: sys::cuptiActivityDisable_t,
     cuptiActivityGetNextRecord: sys::cuptiActivityGetNextRecord_t,
     cuptiActivityFlushAll: sys::cuptiActivityFlushAll_t,
 }
@@ -35,6 +36,7 @@ impl CuptiApi {
                     c"cuptiActivityRegisterCallbacks",
                 )?,
                 cuptiActivityEnable: dl::symbol(handle, c"cuptiActivityEnable")?,
+                cuptiActivityDisable: dl::symbol(handle, c"cuptiActivityDisable")?,
                 cuptiActivityGetNextRecord: dl::symbol(handle, c"cuptiActivityGetNextRecord")?,
                 cuptiActivityFlushAll: dl::symbol(handle, c"cuptiActivityFlushAll")?,
             })
@@ -86,6 +88,13 @@ impl CuptiApi {
         check(
             unsafe { (self.cuptiActivityEnable)(kind) },
             "cuptiActivityEnable",
+        )
+    }
+
+    pub fn activity_disable(&self, kind: sys::CUpti_ActivityKind) -> Result<()> {
+        check(
+            unsafe { (self.cuptiActivityDisable)(kind) },
+            "cuptiActivityDisable",
         )
     }
 

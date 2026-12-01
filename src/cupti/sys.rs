@@ -209,6 +209,7 @@ pub type cuptiActivityRegisterCallbacks_t = unsafe extern "C" fn(
     funcBufferCompleted: CUpti_BuffersCallbackCompleteFunc,
 ) -> CUptiResult;
 pub type cuptiActivityEnable_t = unsafe extern "C" fn(kind: CUpti_ActivityKind) -> CUptiResult;
+pub type cuptiActivityDisable_t = unsafe extern "C" fn(kind: CUpti_ActivityKind) -> CUptiResult;
 pub type cuptiActivityGetNextRecord_t = unsafe extern "C" fn(
     buffer: *mut u8,
     validBufferSizeBytes: usize,

@@ -28,13 +28,41 @@ GPU execution, and reports them to the OTel eBPF profiler as a producer of the
 The probe passes one pointer to the event, pinned to rax (x0 on arm64) as the
 contract requires, from a single site.
 
+The agent only works while a profiler is attached: the kernel raises the
+probe's USDT semaphore while a uprobe is on it. Every CUDA call the agent
+handles compares it with the tracing state and, when they differ, wakes a
+background thread that turns CUPTI's activity recording on or off, off the
+app's threads as that can take seconds. Nothing polls: without a profiler,
+each call costs one read of the semaphore.
+
 ## TODO
 
-- [ ] Rate-limit launches for high launch rates (e.g. PyTorch), and only emit
-      kernel records of sampled launches
-- [ ] Enable on attach: USDT semaphores, idle CUPTI when nobody listens
+More information for engineers, in order:
+
+- [ ] GPU identity: DEVICE events with the GPU UUID and name, so samples carry
+      `hw.id`, `hw.name` and `hw.vendor` like the GPU metrics of Beyla and DCGM,
+      and profiles and metrics can be joined per GPU
+- [ ] Launch-to-start time: send the kernel's `start_ns` (CLOCK_BOOTTIME, as
+      agreed on the RFC) so the profiler can tell per stack whether work queues
+      behind other kernels (GPU-bound) or the GPU waits for the host (CPU-bound)
+- [ ] NVTX ranges: be the NVTX injection library too and send the active
+      ranges (`aten::conv2d`, `train_step`) with each call's work, which names
+      GPU work on threads without Python frames (autograd, CUDA graphs)
+- [ ] Kernel launch shape: grid and block size, registers and shared memory,
+      to find kernels too small to fill the GPU
+- [ ] Stream and graph IDs, to see overlapping streams and which CUDA graph node
+      a kernel is
+- [ ] Exact kernel counts and GPU time per kernel as OTel metrics, unaffected by
+      sampling
+- [ ] Allocations and frees per stack (for PyTorch, maybe through its own
+      `pytorch:malloc`/`pytorch:free` USDT probes in the profiler instead)
+- [ ] PC sampling: stall reasons and cubin export (heavy, opt-in)
+
+Robustness and cost:
+
+- [ ] Sampling of launches with a sample weight (RFC: 200/s per process and
+      class, 20/s for graph launches)
 - [ ] Flush on implicit syncs (blocking memcpy)
 - [ ] Error probe, so the profiler sees agent failures
 - [ ] CUDA 12 (`libcupti.so.12`)
 - [ ] Tests with mock CUPTI (no GPU needed)
-- [ ] PC sampling: stall reasons and cubin export (phase 2)

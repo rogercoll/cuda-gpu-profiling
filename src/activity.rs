@@ -10,16 +10,32 @@ use crate::probes;
 // come back sooner
 const BUFFER_SIZE: usize = 128 * 1024;
 
-/// Records every kernel, memory copy and fill, reported when CUPTI hands
-/// them back
+// What CUPTI records while a profiler is attached
+const KINDS: [sys::CUpti_ActivityKind; 3] = [
+    sys::CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL,
+    sys::CUPTI_ACTIVITY_KIND_MEMCPY,
+    sys::CUPTI_ACTIVITY_KIND_MEMSET,
+];
+
+/// Prepares recording every kernel, memory copy and fill, reported when
+/// CUPTI hands them back. Nothing is recorded until `enable`.
 pub fn start(cupti: &CuptiApi) -> Result<()> {
     // Callbacks must be registered before enabling a kind
     cupti.activity_register_callbacks(on_buffer_request, on_buffer_complete)?;
-    cupti.activity_enable(sys::CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL)?;
-    cupti.activity_enable(sys::CUPTI_ACTIVITY_KIND_MEMCPY)?;
-    cupti.activity_enable(sys::CUPTI_ACTIVITY_KIND_MEMSET)?;
     unsafe { libc::atexit(flush_at_exit) };
     Ok(())
+}
+
+pub fn enable(cupti: &CuptiApi) -> Result<()> {
+    KINDS
+        .iter()
+        .try_for_each(|&kind| cupti.activity_enable(kind))
+}
+
+pub fn disable(cupti: &CuptiApi) -> Result<()> {
+    KINDS
+        .iter()
+        .try_for_each(|&kind| cupti.activity_disable(kind))
 }
 
 // CUPTI asks for an empty buffer

@@ -1,6 +1,19 @@
 //! The otel_gpu_v1:event USDT probe the profiler attaches to.
 
+use std::sync::atomic::{AtomicU16, Ordering};
+
 use crate::event::Event;
+
+// Raised by the kernel while a profiler is attached to the probe (a USDT
+// semaphore). It must live in the file, in a writable section, for the kernel
+// to find it by file offset.
+#[link_section = ".probes"]
+static SEMAPHORE: AtomicU16 = AtomicU16::new(0);
+
+/// Whether a profiler is attached to the probe
+pub fn attached() -> bool {
+    SEMAPHORE.load(Ordering::Relaxed) > 0
+}
 
 // The contract pins the event pointer to rax (x86_64) or x0 (aarch64), so the
 // profiler never has to decode where a compiler put it; it refuses any other
@@ -24,7 +37,7 @@ macro_rules! sdt {
                 "992: .balign 4",
                 "993: .8byte 990b",                // probe address
                 ".8byte _.stapsdt.base",           // for prelink adjustment
-                ".8byte 0",                        // no semaphore
+                ".8byte {sem}",                    // semaphore address
                 ".asciz \"otel_gpu_v1\"",          // provider
                 concat!(".asciz \"", $name, "\""),
                 concat!(".asciz \"", $args, "\""),
@@ -38,6 +51,7 @@ macro_rules! sdt {
                 ".size _.stapsdt.base, 1",
                 ".popsection",
                 ".endif",
+                sem = sym SEMAPHORE,
                 $($operands)*
             )
         }

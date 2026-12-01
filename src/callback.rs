@@ -90,8 +90,12 @@ unsafe extern "C" fn on_driver_api(
     let Some(agent) = Agent::get() else {
         return;
     };
+    agent.check_profiler();
     match data.callbackSite {
-        sys::CUPTI_API_ENTER if LAUNCH_CBIDS.contains(&cbid) || MEMORY_CBIDS.contains(&cbid) => {
+        sys::CUPTI_API_ENTER
+            if agent.tracing()
+                && (LAUNCH_CBIDS.contains(&cbid) || MEMORY_CBIDS.contains(&cbid)) =>
+        {
             if !data.symbolName.is_null() {
                 let name = CStr::from_ptr(data.symbolName).to_string_lossy();
                 log::debug!("launch: {name} (correlation {})", data.correlationId);
