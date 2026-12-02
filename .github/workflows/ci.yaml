@@ -1,0 +1,72 @@
+name: Continuous integration
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Format, clippy and tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo clippy --all-targets --features otlp -- -D warnings
+      - run: cargo test
+      - run: cargo test --features otlp
+
+  build:
+    name: Build the library
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      # Also checks the glibc version it needs and its probe note
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Containerfile
+          target: export
+          platforms: linux/amd64,linux/arm64
+          outputs: type=local,dest=out
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libcudaprofiling
+          path: out
+
+  load:
+    name: Load on ${{ matrix.image }} (${{ matrix.arch }})
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        arch: [amd64, arm64]
+        image: ["registry.access.redhat.com/ubi8/ubi", "ubuntu:20.04"]
+        include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: libcudaprofiling
+          path: out
+      # The oldest glibc the library supports (2.28), and Ubuntu 20.04
+      - run: >
+          docker run --rm
+          -v "$PWD/out/linux_${{ matrix.arch }}:/lib-under-test:ro"
+          -v "$PWD/scripts:/scripts:ro"
+          ${{ matrix.image }}
+          sh -c 'if [ -x /usr/libexec/platform-python ]; then py=/usr/libexec/platform-python;
+          else apt-get update -qq && apt-get install -y -qq python3 > /dev/null && py=python3; fi;
+          $py /scripts/loadtest.py /lib-under-test/libcudaprofiling.so'
