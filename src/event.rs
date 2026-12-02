@@ -41,7 +41,7 @@ pub struct Payload {
     #[prost(uint64, tag = "6")]
     pub runtime: u64,
     // The name of the GPU that did the work (hw.name).
-    // Not in the otel_gpu_v1 contract yet: proposed on the RFC.
+    // Not in the otel_gpu_v1 contract yet
     #[prost(string, tag = "8")]
     pub gpu_name: String,
 }

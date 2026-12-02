@@ -115,8 +115,12 @@ unsafe extern "C" fn on_buffer_complete(
                 }
                 _ => continue,
             };
+            // Work of calls not kept is dropped: its launch sent no stack
+            let Some(weight) = agent.sampling().weight(correlation_id) else {
+                continue;
+            };
             log::debug!(
-                "{kind:?}: {} (correlation {correlation_id}) {} ns, {} bytes, device {device_id}",
+                "{kind:?}: {} (correlation {correlation_id}) {} ns, {} bytes, device {device_id}, weight {weight}",
                 String::from_utf8_lossy(&payload.name),
                 payload.duration_ns,
                 payload.bytes,
@@ -130,7 +134,7 @@ unsafe extern "C" fn on_buffer_complete(
                 },
                 None => payload,
             };
-            probes::event(&Event::work(kind, correlation_id.into(), 1, payload));
+            probes::event(&Event::work(kind, correlation_id.into(), weight, payload));
             delivered += 1;
         }
         agent.on_work_delivered(delivered);

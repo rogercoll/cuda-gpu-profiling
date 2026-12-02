@@ -35,6 +35,18 @@ background thread that turns CUPTI's activity recording on or off, off the
 app's threads as that can take seconds. Nothing polls: without a profiler,
 each call costs one read of the semaphore.
 
+While a profiler is attached, the agent reports a few calls per second of each
+kind and drops the rest: their launches send no stack and their work is not
+reported. Each reported call carries a sample weight, the number of calls it
+stands for, so the profiler's totals stay right on average. Kernel launches are
+sampled per kernel name, so a kernel launched less often than the rate is
+always reported and rare, expensive kernels are not sampled away.
+
+| Variable | Default | |
+|---|---|---|
+| `CUDAPROFILING_SAMPLE_RATE` | 20 | Reported calls per second per kernel, and memory calls per second. 0 reports every call. |
+| `CUDAPROFILING_GRAPH_SAMPLE_RATE` | 20 (0 if the above is 0) | Reported CUDA graph launches per second. |
+
 ## TODO
 
 More information for engineers, in order:
@@ -60,8 +72,6 @@ More information for engineers, in order:
 
 Robustness and cost:
 
-- [ ] Sampling of launches with a sample weight (RFC: 200/s per process and
-      class, 20/s for graph launches)
 - [ ] Flush on implicit syncs (blocking memcpy)
 - [ ] Error probe, so the profiler sees agent failures
 - [ ] CUDA 12 (`libcupti.so.12`)

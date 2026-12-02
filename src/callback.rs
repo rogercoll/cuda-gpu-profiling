@@ -3,12 +3,11 @@ use std::ffi::{c_void, CStr};
 use crate::agent::Agent;
 use crate::cupti::{sys, CuptiApi};
 use crate::error::Result;
-use crate::event::{Event, Kind};
-use crate::probes;
+use crate::sampling::Call;
 
-// Driver calls that start GPU work. Runtime calls (cudaLaunchKernel, …) go
+// Driver calls that launch a kernel. Runtime calls (cudaLaunchKernel, …) go
 // through them with the same correlation ID. cuLaunchHostFunc runs on the CPU.
-const LAUNCH_CBIDS: [sys::CUpti_CallbackId; 12] = [
+const KERNEL_CBIDS: [sys::CUpti_CallbackId; 10] = [
     sys::CUPTI_DRIVER_TRACE_CBID_cuLaunch,
     sys::CUPTI_DRIVER_TRACE_CBID_cuLaunchGrid,
     sys::CUPTI_DRIVER_TRACE_CBID_cuLaunchGridAsync,
@@ -17,10 +16,14 @@ const LAUNCH_CBIDS: [sys::CUpti_CallbackId; 12] = [
     sys::CUPTI_DRIVER_TRACE_CBID_cuLaunchCooperativeKernel,
     sys::CUPTI_DRIVER_TRACE_CBID_cuLaunchCooperativeKernel_ptsz,
     sys::CUPTI_DRIVER_TRACE_CBID_cuLaunchCooperativeKernelMultiDevice,
-    sys::CUPTI_DRIVER_TRACE_CBID_cuGraphLaunch,
-    sys::CUPTI_DRIVER_TRACE_CBID_cuGraphLaunch_ptsz,
     sys::CUPTI_DRIVER_TRACE_CBID_cuLaunchKernelEx,
     sys::CUPTI_DRIVER_TRACE_CBID_cuLaunchKernelEx_ptsz,
+];
+
+// Driver calls that launch a CUDA graph: one call, many kernels
+const GRAPH_CBIDS: [sys::CUpti_CallbackId; 2] = [
+    sys::CUPTI_DRIVER_TRACE_CBID_cuGraphLaunch,
+    sys::CUPTI_DRIVER_TRACE_CBID_cuGraphLaunch_ptsz,
 ];
 
 // Driver calls that copy or fill memory: the ones the runtime's cudaMemcpy* and
@@ -70,8 +73,9 @@ const SYNC_CBIDS: [sys::CUpti_CallbackId; 5] = [
 /// driver calls we handle
 pub fn start(cupti: &CuptiApi) -> Result<()> {
     let subscriber = cupti.subscribe(on_driver_api)?;
-    LAUNCH_CBIDS
+    KERNEL_CBIDS
         .iter()
+        .chain(&GRAPH_CBIDS)
         .chain(&MEMORY_CBIDS)
         .chain(&SYNC_CBIDS)
         .try_for_each(|&cbid| {
@@ -91,18 +95,18 @@ unsafe extern "C" fn on_driver_api(
         return;
     };
     agent.check_profiler();
+    let id = data.correlationId;
     match data.callbackSite {
-        sys::CUPTI_API_ENTER
-            if agent.tracing()
-                && (LAUNCH_CBIDS.contains(&cbid) || MEMORY_CBIDS.contains(&cbid)) =>
-        {
-            if !data.symbolName.is_null() {
-                let name = CStr::from_ptr(data.symbolName).to_string_lossy();
-                log::debug!("launch: {name} (correlation {})", data.correlationId);
-            }
-            probes::event(&Event::new(Kind::Launch, data.correlationId.into(), 1));
-            agent.on_launch();
+        sys::CUPTI_API_ENTER if KERNEL_CBIDS.contains(&cbid) => {
+            let name = if data.symbolName.is_null() {
+                &[][..]
+            } else {
+                CStr::from_ptr(data.symbolName).to_bytes()
+            };
+            agent.on_launch(Call::Kernel(name), id);
         }
+        sys::CUPTI_API_ENTER if GRAPH_CBIDS.contains(&cbid) => agent.on_launch(Call::Graph, id),
+        sys::CUPTI_API_ENTER if MEMORY_CBIDS.contains(&cbid) => agent.on_launch(Call::Memory, id),
         sys::CUPTI_API_EXIT if SYNC_CBIDS.contains(&cbid) => agent.on_sync(),
         _ => {}
     }

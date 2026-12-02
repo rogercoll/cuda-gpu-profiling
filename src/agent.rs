@@ -5,6 +5,8 @@ use std::thread::{self, Thread};
 use crate::cupti::{sys, CuptiApi};
 use crate::device::{Device, Devices};
 use crate::error::{Error, Result};
+use crate::event::{Event, Kind};
+use crate::sampling::{Call, Sampling};
 use crate::{activity, callback, probes};
 
 static AGENT: OnceLock<Agent> = OnceLock::new();
@@ -13,6 +15,7 @@ static AGENT: OnceLock<Agent> = OnceLock::new();
 pub struct Agent {
     cupti: CuptiApi,
     devices: Devices,
+    sampling: Sampling,
     // Launched work (kernels, copies, fills) whose record hasn't been delivered
     pending_work: AtomicU64,
     // CUPTI records GPU work: a profiler is attached
@@ -23,10 +26,11 @@ pub struct Agent {
 
 impl Agent {
     /// Loads CUPTI and stores the process-wide agent
-    pub fn init() -> Result<&'static Agent> {
+    pub fn init(sampling: Sampling) -> Result<&'static Agent> {
         let agent = Agent {
             cupti: CuptiApi::load()?,
             devices: Devices::load()?,
+            sampling,
             pending_work: AtomicU64::new(0),
             tracing: AtomicBool::new(false),
             follower: OnceLock::new(),
@@ -42,6 +46,11 @@ impl Agent {
     /// CUPTI, for callbacks that reach it through the agent
     pub fn cupti(&self) -> &CuptiApi {
         &self.cupti
+    }
+
+    /// Which calls are reported, and the weight of their work
+    pub(crate) fn sampling(&self) -> &Sampling {
+        &self.sampling
     }
 
     /// The GPU with this CUDA ordinal, as the activity records name it
@@ -114,8 +123,19 @@ impl Agent {
         }
     }
 
-    /// GPU work was launched, so a later sync has something to flush
-    pub fn on_launch(&self) {
+    /// A CUDA call started GPU work: reported if a profiler is attached and
+    /// sampling keeps it, with the stack of the launching thread
+    pub(crate) fn on_launch(&self, call: Call<'_>, correlation_id: u32) {
+        if !self.tracing() {
+            return;
+        }
+        // Calls not kept send nothing: no stack, and their work is dropped
+        let Some(weight) = self.sampling.launch(call, correlation_id) else {
+            return;
+        };
+        log::debug!("launch: correlation {correlation_id} weight {weight}");
+        probes::event(&Event::new(Kind::Launch, correlation_id.into(), weight));
+        // A later sync has something to flush
         self.pending_work.fetch_add(1, Ordering::Relaxed);
     }
 
