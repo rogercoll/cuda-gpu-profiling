@@ -187,7 +187,7 @@ impl Agent {
         // Saturating: one launch can yield several records (e.g. graphs)
         let _ = self
             .pending_work
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
                 Some(n.saturating_sub(count))
             });
     }
