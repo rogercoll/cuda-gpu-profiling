@@ -10,20 +10,21 @@ GPU execution, and reports them to the OTel eBPF profiler as a producer of the
 
 1. **Injection.** The CUDA driver loads `libcudaprofiling.so` when
    `CUDA_INJECTION64_PATH` points to it and calls `InitializeInjection`.
-   CUPTI (`libcupti.so.13`) is loaded with `dlopen`, not linked.
+   CUPTI (`libcupti.so.13` or `.12`, the one the app already loaded first) is
+   loaded with `dlopen`, not linked.
 2. **Launches (CPU side).** A CUPTI callback on the driver's launch calls
-   (`cuLaunchKernel`, `cuLaunchKernelEx`, cooperative and graph launches, found
-   by name so new variants are tracked too) fires the USDT probe
-   `otel_gpu_v1:event` with a `LAUNCH` event on the app thread, where the
-   profiler captures the CPU stack.
-3. **Kernels (GPU side).** CUPTI activity records give each kernel's start
-   and end on the GPU. Records are flushed when the app synchronizes
-   (`cuCtx/Stream/EventSynchronize`) and at exit, and each one fires a
-   `KERNEL` event whose protobuf payload holds the kernel name, duration and
-   GPU index.
+   (`cuLaunchKernel`, `cuLaunchKernelEx`, cooperative and graph launches) and
+   memory copies and fills fires the USDT probe `otel_gpu_v1:event` with a
+   `LAUNCH` event on the app thread, where the profiler captures the CPU stack.
+3. **Work (GPU side).** CUPTI activity records give each kernel's, copy's and
+   fill's start and end on the GPU. Records are flushed when the app
+   synchronizes (`cuCtx/Stream/EventSynchronize`) and at exit, and each one
+   fires a `KERNEL`, copy or `FILL` event whose protobuf payload holds the
+   kernel name, duration, bytes, and the UUID and name of the GPU.
 4. **Join.** The profiler (`probes/gpu` in the ebpf-profiler fork) matches
-   both events by `(pid, correlation_id)` and reports `gpu_kernel_time`: the
-   launch stack with the kernel as leaf frame.
+   both events by `(pid, correlation_id)` and reports `gpu_kernel_time`,
+   `gpu_mem_time` and `gpu_mem_bytes`: the launch stack with the kernel or the
+   copy direction as leaf frame, and the GPU as `hw.*` attributes.
 
 The probe passes one pointer to the event, pinned to rax (x0 on arm64) as the
 contract requires, from a single site.
@@ -47,13 +48,16 @@ always reported and rare, expensive kernels are not sampled away.
 | `CUDAPROFILING_SAMPLE_RATE` | 20 | Reported calls per second per kernel, and memory calls per second. 0 reports every call. |
 | `CUDAPROFILING_GRAPH_SAMPLE_RATE` | 20 (0 if the above is 0) | Reported CUDA graph launches per second. |
 
+CUPTI takes one subscriber per process, and the agent subscribes when it is
+loaded, even without a profiler attached. Other CUPTI tools in the same process
+then get no GPU data: `torch.profiler` logs
+`CUPTI_ERROR_MULTIPLE_SUBSCRIBERS_NOT_SUPPORTED` and records no kernels, and
+Nsight Systems and DCGM profiling are expected to fail the same way.
+
 ## TODO
 
 More information for engineers, in order:
 
-- [ ] GPU identity: DEVICE events with the GPU UUID and name, so samples carry
-      `hw.id`, `hw.name` and `hw.vendor` like the GPU metrics of Beyla and DCGM,
-      and profiles and metrics can be joined per GPU
 - [ ] Launch-to-start time: send the kernel's `start_ns` (CLOCK_BOOTTIME, as
       agreed on the RFC) so the profiler can tell per stack whether work queues
       behind other kernels (GPU-bound) or the GPU waits for the host (CPU-bound)
@@ -74,5 +78,6 @@ Robustness and cost:
 
 - [ ] Flush on implicit syncs (blocking memcpy)
 - [ ] Error probe, so the profiler sees agent failures
-- [ ] CUDA 12 (`libcupti.so.12`)
+- [ ] Subscribe to CUPTI only while a profiler is attached, so other CUPTI tools
+      such as `torch.profiler` work the rest of the time
 - [ ] Tests with mock CUPTI (no GPU needed)

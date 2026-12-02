@@ -112,7 +112,7 @@ unsafe extern "C" fn on_driver_api(
         }
         sys::CUPTI_API_ENTER if GRAPH_CBIDS.contains(&cbid) => agent.on_launch(Call::Graph, id),
         sys::CUPTI_API_ENTER if MEMORY_CBIDS.contains(&cbid) => agent.on_launch(Call::Memory, id),
-        sys::CUPTI_API_EXIT if SYNC_CBIDS.contains(&cbid) => agent.on_sync(),
+        sys::CUPTI_API_EXIT if SYNC_CBIDS.contains(&cbid) => agent.flush(),
         _ => {}
     }
 }

@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::OnceLock;
 use std::thread::{self, Thread};
+use std::time::Duration;
 
 use crate::cupti::{sys, CuptiApi};
 use crate::device::{Device, Devices};
@@ -8,6 +9,9 @@ use crate::error::{Error, Result};
 use crate::event::{Event, Kind};
 use crate::sampling::{Call, Sampling};
 use crate::{activity, callback, probes};
+
+// Well under the 10 s the profiler keeps a launch waiting for its work
+const FLUSH_EVERY: Duration = Duration::from_secs(1);
 
 static AGENT: OnceLock<Agent> = OnceLock::new();
 
@@ -67,11 +71,19 @@ impl Agent {
         callback::start(&self.cupti)?;
         // asynchronous GPU kernel activity
         activity::start(&self.cupti)?;
-        // Not on the app's threads: turning tracing off can take seconds
+        // Not on the app's threads: turning tracing off can take seconds. While
+        // tracing, it also hands records over every FLUSH_EVERY, for apps that
+        // poll the GPU instead of waiting for it
         let follower = thread::Builder::new()
             .name("cudaprofiling".into())
             .spawn(|| loop {
-                thread::park();
+                match Agent::get() {
+                    Some(agent) if agent.tracing() => {
+                        thread::park_timeout(FLUSH_EVERY);
+                        agent.flush();
+                    }
+                    _ => thread::park(),
+                }
                 if let Some(agent) = Agent::get() {
                     agent.follow_profiler();
                 }
@@ -149,11 +161,12 @@ impl Agent {
             });
     }
 
-    /// The app finished waiting for the GPU: deliver finished records.
+    /// Delivers finished records if work is pending: when the app waited for
+    /// the GPU, and every FLUSH_EVERY while tracing
     // TODO: this flushes on every sync while records are pending. If
     // flushing shows up in measurements, batch it (e.g. every N syncs,
     // configured in init()).
-    pub fn on_sync(&self) {
+    pub fn flush(&self) {
         if self.pending_work.load(Ordering::Relaxed) > 0 {
             let _ = self.cupti.activity_flush_all(sys::CUPTI_ACTIVITY_FLAG_NONE);
         }
