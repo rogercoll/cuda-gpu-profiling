@@ -115,6 +115,10 @@ unsafe extern "C" fn on_buffer_complete(
                 }
                 _ => continue,
             };
+            #[cfg(feature = "otlp")]
+            agent
+                .usage()
+                .add(device_id, kind, payload.duration_ns, payload.bytes);
             // Work of calls not kept is dropped: its launch sent no stack
             let Some(weight) = agent.sampling().weight(correlation_id) else {
                 continue;
@@ -148,5 +152,7 @@ extern "C" fn flush_at_exit() {
         let _ = agent
             .cupti()
             .activity_flush_all(sys::CUPTI_ACTIVITY_FLAG_FLUSH_FORCED);
+        #[cfg(feature = "otlp")]
+        crate::metrics::shutdown();
     }
 }

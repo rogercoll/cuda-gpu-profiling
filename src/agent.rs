@@ -7,6 +7,8 @@ use crate::cupti::{sys, CuptiApi};
 use crate::device::{Device, Devices};
 use crate::error::{Error, Result};
 use crate::event::{Event, Kind};
+#[cfg(feature = "otlp")]
+use crate::metrics::GpuUsage;
 use crate::sampling::{Call, Sampling};
 use crate::{activity, callback, probes};
 
@@ -20,6 +22,8 @@ pub struct Agent {
     cupti: CuptiApi,
     devices: Devices,
     sampling: Sampling,
+    #[cfg(feature = "otlp")]
+    usage: GpuUsage,
     // Launched work (kernels, copies, fills) whose record hasn't been delivered
     pending_work: AtomicU64,
     // CUPTI records GPU work: a profiler is attached
@@ -35,6 +39,8 @@ impl Agent {
             cupti: CuptiApi::load()?,
             devices: Devices::load()?,
             sampling,
+            #[cfg(feature = "otlp")]
+            usage: GpuUsage::default(),
             pending_work: AtomicU64::new(0),
             tracing: AtomicBool::new(false),
             follower: OnceLock::new(),
@@ -55,6 +61,12 @@ impl Agent {
     /// Which calls are reported, and the weight of their work
     pub(crate) fn sampling(&self) -> &Sampling {
         &self.sampling
+    }
+
+    /// Exact GPU usage of the process, counted from every record
+    #[cfg(feature = "otlp")]
+    pub(crate) fn usage(&self) -> &GpuUsage {
+        &self.usage
     }
 
     /// The GPU with this CUDA ordinal, as the activity records name it

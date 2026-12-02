@@ -1,0 +1,189 @@
+//! Exports the GPU usage as OTLP metrics with the OpenTelemetry SDK.
+//! Endpoint, resource and interval come from the standard OTEL_* variables.
+
+use std::sync::atomic::Ordering::Relaxed;
+use std::sync::{Arc, OnceLock};
+
+use opentelemetry::metrics::{AsyncInstrument, MeterProvider as _};
+use opentelemetry::{InstrumentationScope, KeyValue};
+use opentelemetry_sdk::metrics::SdkMeterProvider;
+use opentelemetry_semantic_conventions::attribute::{HW_ID, HW_NAME};
+
+use super::usage::{Gpu, GpuUsage, DIRECTIONS};
+use crate::device::Device;
+use crate::error::{Error, Result};
+
+/// Time the GPU spent running the process's kernels.
+/// Counter in `s`, by [`HW_ID`] and [`HW_NAME`]
+const GPU_KERNEL_TIME: &str = "gpu.kernel.time";
+/// Kernels the GPU ran for the process.
+/// Counter in `{execution}`, by [`HW_ID`] and [`HW_NAME`]
+const GPU_KERNEL_EXECUTIONS: &str = "gpu.kernel.executions";
+/// Time the GPU spent copying memory for the process.
+/// Counter in `s`, by [`HW_ID`], [`HW_NAME`] and [`CUDA_MEMCPY_KIND`]
+const GPU_MEMORY_COPY_TIME: &str = "gpu.memory.copy.time";
+/// Memory copies the GPU did for the process.
+/// Counter in `{copy}`, by [`HW_ID`], [`HW_NAME`] and [`CUDA_MEMCPY_KIND`]
+const GPU_MEMORY_COPIES: &str = "gpu.memory.copies";
+/// Bytes the GPU copied for the process.
+/// Counter in `By`, by [`HW_ID`], [`HW_NAME`] and [`CUDA_MEMCPY_KIND`]
+const GPU_MEMORY_COPY_IO: &str = "gpu.memory.copy.io";
+/// Time the GPU spent filling memory for the process (memset).
+/// Counter in `s`, by [`HW_ID`] and [`HW_NAME`]
+const GPU_MEMORY_FILL_TIME: &str = "gpu.memory.fill.time";
+/// Memory fills the GPU did for the process.
+/// Counter in `{fill}`, by [`HW_ID`] and [`HW_NAME`]
+const GPU_MEMORY_FILLS: &str = "gpu.memory.fills";
+/// Bytes the GPU filled for the process.
+/// Counter in `By`, by [`HW_ID`] and [`HW_NAME`]
+const GPU_MEMORY_FILL_IO: &str = "gpu.memory.fill.io";
+
+/// The direction of a copy: `HtoD`, `DtoH`, `DtoD` or `HtoH`, as OBI names it
+const CUDA_MEMCPY_KIND: &str = "cuda.memcpy.kind";
+
+static PROVIDER: OnceLock<SdkMeterProvider> = OnceLock::new();
+
+// A counter's values on one GPU, with the copy direction of each, if any
+type Values = Vec<(u64, Option<&'static str>)>;
+
+/// Exports `usage` until `shutdown`; `device` names the GPU of a CUDA ordinal
+pub(crate) fn start(
+    usage: &'static GpuUsage,
+    device: impl Fn(u32) -> Option<Device> + Send + Sync + 'static,
+) -> Result<()> {
+    let exporter = opentelemetry_otlp::MetricExporter::builder()
+        .with_http()
+        .build()
+        .map_err(|e| Error::Otlp(e.to_string()))?;
+    let provider = SdkMeterProvider::builder()
+        .with_periodic_exporter(exporter)
+        .build();
+    let meter = provider.meter_with_scope(
+        InstrumentationScope::builder("cudaprofiling")
+            .with_version(env!("CARGO_PKG_VERSION"))
+            .build(),
+    );
+
+    let device = Arc::new(device);
+    // The values `read` gives for every GPU that did work, with their attributes
+    let observations = move |read: fn(&Gpu) -> Values| {
+        let device = device.clone();
+        move || {
+            let mut observations = Vec::new();
+            for (ordinal, gpu) in usage.gpus() {
+                let gpu_attributes: Vec<_> = device(ordinal)
+                    .map(|d| vec![KeyValue::new(HW_ID, d.uuid), KeyValue::new(HW_NAME, d.name)])
+                    .unwrap_or_default();
+                for (value, direction) in read(gpu) {
+                    let mut attributes = gpu_attributes.clone();
+                    attributes.extend(direction.map(|d| KeyValue::new(CUDA_MEMCPY_KIND, d)));
+                    observations.push((value, attributes));
+                }
+            }
+            observations
+        }
+    };
+    let seconds = |read| {
+        let observations = observations(read);
+        move |counter: &dyn AsyncInstrument<f64>| {
+            for (ns, attributes) in observations() {
+                counter.observe(ns as f64 / 1e9, &attributes);
+            }
+        }
+    };
+    let count = |read| {
+        let observations = observations(read);
+        move |counter: &dyn AsyncInstrument<u64>| {
+            for (value, attributes) in observations() {
+                counter.observe(value, &attributes);
+            }
+        }
+    };
+
+    meter
+        .f64_observable_counter(GPU_KERNEL_TIME)
+        .with_unit("s")
+        .with_description("Time the GPU spent running the process's kernels")
+        .with_callback(seconds(|gpu| {
+            vec![(gpu.kernels.time_ns.load(Relaxed), None)]
+        }))
+        .build();
+    meter
+        .u64_observable_counter(GPU_KERNEL_EXECUTIONS)
+        .with_unit("{execution}")
+        .with_description("Kernels the GPU ran for the process")
+        .with_callback(count(|gpu| {
+            vec![(gpu.kernels.executions.load(Relaxed), None)]
+        }))
+        .build();
+    // Copies by direction, leaving out directions never used
+    meter
+        .f64_observable_counter(GPU_MEMORY_COPY_TIME)
+        .with_unit("s")
+        .with_description("Time the GPU spent copying memory for the process")
+        .with_callback(seconds(|gpu| {
+            DIRECTIONS
+                .iter()
+                .zip(&gpu.copies)
+                .filter(|(_, copy)| copy.operations.load(Relaxed) > 0)
+                .map(|(&direction, copy)| (copy.time_ns.load(Relaxed), Some(direction)))
+                .collect()
+        }))
+        .build();
+    meter
+        .u64_observable_counter(GPU_MEMORY_COPIES)
+        .with_unit("{copy}")
+        .with_description("Memory copies the GPU did for the process")
+        .with_callback(count(|gpu| {
+            DIRECTIONS
+                .iter()
+                .zip(&gpu.copies)
+                .filter(|(_, copy)| copy.operations.load(Relaxed) > 0)
+                .map(|(&direction, copy)| (copy.operations.load(Relaxed), Some(direction)))
+                .collect()
+        }))
+        .build();
+    meter
+        .u64_observable_counter(GPU_MEMORY_COPY_IO)
+        .with_unit("By")
+        .with_description("Bytes the GPU copied for the process")
+        .with_callback(count(|gpu| {
+            DIRECTIONS
+                .iter()
+                .zip(&gpu.copies)
+                .filter(|(_, copy)| copy.operations.load(Relaxed) > 0)
+                .map(|(&direction, copy)| (copy.bytes.load(Relaxed), Some(direction)))
+                .collect()
+        }))
+        .build();
+    meter
+        .f64_observable_counter(GPU_MEMORY_FILL_TIME)
+        .with_unit("s")
+        .with_description("Time the GPU spent filling memory for the process")
+        .with_callback(seconds(|gpu| vec![(gpu.fills.time_ns.load(Relaxed), None)]))
+        .build();
+    meter
+        .u64_observable_counter(GPU_MEMORY_FILLS)
+        .with_unit("{fill}")
+        .with_description("Memory fills the GPU did for the process")
+        .with_callback(count(|gpu| {
+            vec![(gpu.fills.operations.load(Relaxed), None)]
+        }))
+        .build();
+    meter
+        .u64_observable_counter(GPU_MEMORY_FILL_IO)
+        .with_unit("By")
+        .with_description("Bytes the GPU filled for the process")
+        .with_callback(count(|gpu| vec![(gpu.fills.bytes.load(Relaxed), None)]))
+        .build();
+
+    let _ = PROVIDER.set(provider);
+    Ok(())
+}
+
+/// Exports one last time and stops, at exit
+pub(crate) fn shutdown() {
+    if let Some(Err(e)) = PROVIDER.get().map(SdkMeterProvider::shutdown) {
+        log::warn!("otlp: {e}");
+    }
+}

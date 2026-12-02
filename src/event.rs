@@ -12,7 +12,7 @@ const RUNTIME_CUDA: u64 = 1;
 
 // What happened. The profiler ignores kinds it does not know.
 #[repr(u16)]
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kind {
     Launch = 1,
     Kernel = 2,

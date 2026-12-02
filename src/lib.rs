@@ -6,6 +6,8 @@ mod device;
 mod dl;
 mod error;
 mod event;
+#[cfg(feature = "otlp")]
+mod metrics;
 mod probes;
 mod sampling;
 
@@ -47,8 +49,24 @@ pub extern "C" fn InitializeInjection() -> i32 {
         rate("CUDAPROFILING_GRAPH_SAMPLE_RATE", graph_default),
     );
 
+    // Exact GPU usage as OTLP metrics, to the endpoint of the standard
+    // OTEL_EXPORTER_OTLP_* variables
+    let metrics = std::env::var("CUDAPROFILING_METRICS").is_ok_and(|v| v == "otlp");
+
     log::info!("agent loaded");
-    if let Err(e) = Agent::init(sampling).and_then(|agent| agent.start()) {
+    let started = Agent::init(sampling).and_then(|agent| {
+        agent.start()?;
+        #[cfg(feature = "otlp")]
+        if metrics {
+            metrics::start(agent.usage(), move |gpu| agent.device(gpu))?;
+        }
+        #[cfg(not(feature = "otlp"))]
+        if metrics {
+            log::warn!("CUDAPROFILING_METRICS=otlp: built without the otlp feature");
+        }
+        Ok(())
+    });
+    if let Err(e) = started {
         log::error!("agent: {e}");
     }
     1

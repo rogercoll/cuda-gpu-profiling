@@ -19,3 +19,11 @@ libc = "0.2"
 log = "0.4"
 prost = "0.14.6"
 thiserror = "2"
+opentelemetry = { version = "0.33", default-features = false, features = ["metrics"], optional = true }
+opentelemetry_sdk = { version = "0.33", default-features = false, features = ["metrics"], optional = true }
+opentelemetry-otlp = { version = "0.33", default-features = false, features = ["metrics", "http-proto", "reqwest-blocking-client"], optional = true }
+opentelemetry-semantic-conventions = { version = "0.33", features = ["semconv_experimental"], optional = true }
+
+[features]
+# Exact GPU usage as OTLP metrics, when CUDAPROFILING_METRICS=otlp
+otlp = ["dep:opentelemetry", "dep:opentelemetry_sdk", "dep:opentelemetry-otlp", "dep:opentelemetry-semantic-conventions"]

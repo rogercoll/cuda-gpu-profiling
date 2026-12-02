@@ -15,6 +15,11 @@ pub enum Error {
     #[error("spawn: {0}")]
     Thread(std::io::Error),
 
+    /// The OTLP metrics exporter could not be built
+    #[cfg(feature = "otlp")]
+    #[error("otlp: {0}")]
+    Otlp(String),
+
     /// A CUPTI call returned something other than CUPTI_SUCCESS
     #[error("{function} failed with CUPTI error {code}")]
     Cupti {

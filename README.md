@@ -48,6 +48,29 @@ always reported and rare, expensive kernels are not sampled away.
 | `CUDAPROFILING_SAMPLE_RATE` | 20 | Reported calls per second per kernel, and memory calls per second. 0 reports every call. |
 | `CUDAPROFILING_GRAPH_SAMPLE_RATE` | 20 (0 if the above is 0) | Reported CUDA graph launches per second. |
 
+Built with the `otlp` feature (`cargo build --release --features otlp`) and
+run with `CUDAPROFILING_METRICS=otlp`, the agent also exports the process's
+exact GPU usage as OTLP metrics over HTTP, counted from every record whether
+sampling reports it or not, each by the GPU's `hw.id` and `hw.name`:
+
+| Metric | Unit | |
+|---|---|---|
+| `gpu.kernel.time` | `s` | Time the GPU spent running the process's kernels |
+| `gpu.kernel.executions` | `{execution}` | Kernels the GPU ran for the process |
+| `gpu.memory.copy.time` | `s` | Time spent copying memory, by `cuda.memcpy.kind` (`HtoD`, `DtoH`, `DtoD`, `HtoH`) |
+| `gpu.memory.copies` | `{copy}` | Memory copies, by `cuda.memcpy.kind` |
+| `gpu.memory.copy.io` | `By` | Bytes copied, by `cuda.memcpy.kind` |
+| `gpu.memory.fill.time` | `s` | Time spent filling memory (memset) |
+| `gpu.memory.fills` | `{fill}` | Memory fills |
+| `gpu.memory.fill.io` | `By` | Bytes filled |
+ The
+OpenTelemetry SDK reads the standard variables: `OTEL_EXPORTER_OTLP_ENDPOINT`
+(default `http://localhost:4318`), `OTEL_SERVICE_NAME`,
+`OTEL_RESOURCE_ATTRIBUTES` and `OTEL_METRIC_EXPORT_INTERVAL` (default 60 s).
+The counters only grow while a profiler is attached, since CUPTI records
+nothing otherwise, and the last export at exit delays the exit by up to 5 s
+(the SDK's shutdown timeout) if the endpoint does not answer.
+
 CUPTI takes one subscriber per process, and the agent subscribes when it is
 loaded, even without a profiler attached. Other CUPTI tools in the same process
 then get no GPU data: `torch.profiler` logs
