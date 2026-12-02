@@ -28,6 +28,10 @@ pub struct Agent {
     pending_work: AtomicU64,
     // CUPTI records GPU work: a profiler is attached
     tracing: AtomicBool,
+    // Following the profiler failed: retrying would run on every CUDA call
+    given_up: AtomicBool,
+    // The process that loaded the agent, to tell forked children apart
+    pid: u32,
     // Turns tracing on and off when woken
     follower: OnceLock<Thread>,
 }
@@ -43,6 +47,8 @@ impl Agent {
             usage: GpuUsage::default(),
             pending_work: AtomicU64::new(0),
             tracing: AtomicBool::new(false),
+            given_up: AtomicBool::new(false),
+            pid: std::process::id(),
             follower: OnceLock::new(),
         };
         Ok(AGENT.get_or_init(|| agent))
@@ -108,7 +114,7 @@ impl Agent {
     /// Called on every CUDA call we handle: wakes the follower when a
     /// profiler attached or left, so tracing follows without polling
     pub fn check_profiler(&self) {
-        if probes::attached() != self.tracing() {
+        if probes::attached() != self.tracing() && !self.given_up.load(Ordering::Relaxed) {
             if let Some(follower) = self.follower.get() {
                 follower.unpark();
             }
@@ -143,8 +149,21 @@ impl Agent {
                     if attached { "attached" } else { "detached" }
                 );
             }
-            Err(e) => log::warn!("following the profiler: {e}"),
+            Err(e) => {
+                // Leave CUPTI as without a profiler, e.g. kernels recorded
+                // but copies not, and stop: GPU profiling is off for good
+                self.given_up.store(true, Ordering::Relaxed);
+                self.tracing.store(false, Ordering::Relaxed);
+                let _ = activity::disable(&self.cupti);
+                log::warn!("GPU profiling off for this process: {e}");
+            }
         }
+    }
+
+    /// Whether this is a child forked after the agent loaded: it has the
+    /// agent's exit handler but none of CUPTI's threads
+    pub fn forked(&self) -> bool {
+        std::process::id() != self.pid
     }
 
     /// A CUDA call started GPU work: reported if a profiler is attached and

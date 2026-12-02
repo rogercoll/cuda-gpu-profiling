@@ -148,7 +148,7 @@ unsafe extern "C" fn on_buffer_complete(
 
 // Deliver records still sitting in CUPTI's buffers
 extern "C" fn flush_at_exit() {
-    if let Some(agent) = Agent::get() {
+    if let Some(agent) = Agent::get().filter(|agent| !agent.forked()) {
         let _ = agent
             .cupti()
             .activity_flush_all(sys::CUPTI_ACTIVITY_FLAG_FLUSH_FORCED);
