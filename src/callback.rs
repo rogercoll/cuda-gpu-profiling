@@ -78,9 +78,14 @@ pub fn start(cupti: &CuptiApi) -> Result<()> {
         .chain(&GRAPH_CBIDS)
         .chain(&MEMORY_CBIDS)
         .chain(&SYNC_CBIDS)
-        .try_for_each(|&cbid| {
-            cupti.enable_callback(subscriber, sys::CUPTI_CB_DOMAIN_DRIVER_API, cbid)
-        })
+        .for_each(|&cbid| {
+            // Older CUPTI lacks newer calls, e.g. cuCtxSynchronize_v2 before CUDA 13
+            if let Err(e) = cupti.enable_callback(subscriber, sys::CUPTI_CB_DOMAIN_DRIVER_API, cbid)
+            {
+                log::debug!("driver call {cbid} not traced: {e}");
+            }
+        });
+    Ok(())
 }
 
 // Called by CUPTI on enter and exit of every enabled driver call

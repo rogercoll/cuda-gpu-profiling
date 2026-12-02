@@ -5,8 +5,8 @@ use std::ffi::CStr;
 use crate::dl;
 use crate::error::{Error, Result};
 
-// .13 pins the CUDA major version
-const LIB_NAME: &CStr = c"libcupti.so.13";
+// CUPTI of the CUDA major versions whose records we read
+const LIB_NAMES: [&CStr; 2] = [c"libcupti.so.13", c"libcupti.so.12"];
 
 /// CUPTI functions resolved with dlsym, loaded once per process
 #[allow(non_snake_case)]
@@ -25,7 +25,7 @@ impl CuptiApi {
     /// dlopens CUPTI and resolves the functions we use
     pub fn load() -> Result<Self> {
         // Never dlclose'd: CUPTI must stay loaded
-        let handle = dl::open(LIB_NAME)?;
+        let handle = dl::open(&LIB_NAMES)?;
         unsafe {
             Ok(Self {
                 cuptiGetVersion: dl::symbol(handle, c"cuptiGetVersion")?,

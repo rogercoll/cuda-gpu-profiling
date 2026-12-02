@@ -1,5 +1,6 @@
-//! Hand-written mirror of the CUPTI headers we use (CUDA 13).
-//! Names match the C headers exactly. No logic here.
+//! Hand-written mirror of the CUPTI headers we use (CUDA 12 and 13).
+//! Names match the CUDA 13 headers. The fields we read are at the same
+//! offsets in CUDA 12's older record versions (Kernel9, Memcpy5/6, Memset4).
 #![allow(non_camel_case_types, non_snake_case, non_upper_case_globals)]
 
 use std::ffi::{c_char, c_void};
@@ -193,6 +194,29 @@ pub struct CUpti_ActivityKernel13 {
     pub gridId: i64,
     pub name: *const c_char,
 }
+
+// Offsets from the C headers of CUDA 12.4, 12.9 and 13.4
+const _: () = {
+    use std::mem::offset_of;
+    assert!(offset_of!(CUpti_CallbackData, symbolName) == 32);
+    assert!(offset_of!(CUpti_CallbackData, correlationId) == 64);
+    assert!(offset_of!(CUpti_ActivityKernel13, start) == 16);
+    assert!(offset_of!(CUpti_ActivityKernel13, end) == 24);
+    assert!(offset_of!(CUpti_ActivityKernel13, deviceId) == 40);
+    assert!(offset_of!(CUpti_ActivityKernel13, correlationId) == 92);
+    assert!(offset_of!(CUpti_ActivityKernel13, name) == 104);
+    assert!(offset_of!(CUpti_ActivityMemcpy7, copyKind) == 4);
+    assert!(offset_of!(CUpti_ActivityMemcpy7, bytes) == 8);
+    assert!(offset_of!(CUpti_ActivityMemcpy7, start) == 16);
+    assert!(offset_of!(CUpti_ActivityMemcpy7, end) == 24);
+    assert!(offset_of!(CUpti_ActivityMemcpy7, deviceId) == 32);
+    assert!(offset_of!(CUpti_ActivityMemcpy7, correlationId) == 44);
+    assert!(offset_of!(CUpti_ActivityMemset5, bytes) == 8);
+    assert!(offset_of!(CUpti_ActivityMemset5, start) == 16);
+    assert!(offset_of!(CUpti_ActivityMemset5, end) == 24);
+    assert!(offset_of!(CUpti_ActivityMemset5, deviceId) == 32);
+    assert!(offset_of!(CUpti_ActivityMemset5, correlationId) == 44);
+};
 
 pub type CUpti_BuffersCallbackRequestFunc =
     unsafe extern "C" fn(buffer: *mut *mut u8, size: *mut usize, maxNumRecords: *mut usize);

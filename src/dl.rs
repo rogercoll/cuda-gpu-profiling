@@ -5,19 +5,19 @@ use std::ffi::{c_void, CStr};
 
 use crate::error::{Error, Result};
 
-/// The loaded library `name`, reusing it if the process already has it
-pub fn open(name: &CStr) -> Result<*mut c_void> {
-    unsafe {
-        let mut handle = libc::dlopen(name.as_ptr(), libc::RTLD_NOLOAD | libc::RTLD_LAZY);
-        if handle.is_null() {
-            // Search LD_LIBRARY_PATH and system paths
-            handle = libc::dlopen(name.as_ptr(), libc::RTLD_LOCAL | libc::RTLD_LAZY);
-        }
-        if handle.is_null() {
-            return Err(Error::Load(last_error()));
-        }
-        Ok(handle)
-    }
+/// The first of `names` the process already has, else the first that loads
+pub fn open(names: &[&CStr]) -> Result<*mut c_void> {
+    let first = |flags| {
+        names
+            .iter()
+            .map(|name| unsafe { libc::dlopen(name.as_ptr(), flags) })
+            .find(|handle| !handle.is_null())
+    };
+    // A second copy next to the application's would compete with it
+    first(libc::RTLD_NOLOAD | libc::RTLD_LAZY)
+        // Search LD_LIBRARY_PATH and system paths
+        .or_else(|| first(libc::RTLD_LOCAL | libc::RTLD_LAZY))
+        .ok_or_else(|| Error::Load(last_error()))
 }
 
 /// dlsym + cast to a typed fn pointer

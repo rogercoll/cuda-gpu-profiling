@@ -46,7 +46,7 @@ pub struct Devices {
 impl Devices {
     pub fn load() -> Result<Self> {
         // Loaded already: the driver is what loads the agent
-        let handle = dl::open(c"libcuda.so.1")?;
+        let handle = dl::open(&[c"libcuda.so.1"])?;
         unsafe {
             Ok(Self {
                 get: dl::symbol(handle, c"cuDeviceGet")?,
