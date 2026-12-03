@@ -59,28 +59,32 @@ pub(crate) fn start(
         .build()
         .map_err(|e| Error::Otlp(e.to_string()))?;
     // The SDK's default resource (service.name, OTEL_RESOURCE_ATTRIBUTES), plus
-    // the PID, and one series per process: restarted runs and workers of one
-    // service must not share counters. A service.instance.id set in
-    // OTEL_RESOURCE_ATTRIBUTES wins.
+    // the PID, and one series per process: restarted runs and the workers of
+    // one pod must not share counters. The PID goes after a service.instance.id
+    // set in OTEL_RESOURCE_ATTRIBUTES (e.g. the pod IP), or after the hostname.
     let pid = std::process::id();
-    let mut attributes = vec![KeyValue::new(PROCESS_PID, i64::from(pid))];
-    if Resource::builder()
+    let instance = match Resource::builder()
         .build()
         .get(&Key::from_static_str(SERVICE_INSTANCE_ID))
-        .is_none()
     {
-        let mut name = [0u8; 256];
-        // The pod's name in Kubernetes, the host's otherwise
-        let host = if unsafe { libc::gethostname(name.as_mut_ptr().cast(), name.len()) } == 0 {
-            std::ffi::CStr::from_bytes_until_nul(&name)
-                .map(|h| h.to_string_lossy().into_owned())
-                .unwrap_or_default()
-        } else {
-            String::new()
-        };
-        attributes.push(KeyValue::new(SERVICE_INSTANCE_ID, format!("{host}:{pid}")));
-    }
-    let resource = Resource::builder().with_attributes(attributes).build();
+        Some(id) => id.to_string(),
+        None => {
+            let mut name = [0u8; 256];
+            if unsafe { libc::gethostname(name.as_mut_ptr().cast(), name.len()) } == 0 {
+                std::ffi::CStr::from_bytes_until_nul(&name)
+                    .map(|h| h.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            }
+        }
+    };
+    let resource = Resource::builder()
+        .with_attributes([
+            KeyValue::new(PROCESS_PID, i64::from(pid)),
+            KeyValue::new(SERVICE_INSTANCE_ID, format!("{instance}:{pid}")),
+        ])
+        .build();
     let provider = SdkMeterProvider::builder()
         .with_resource(resource)
         .with_periodic_exporter(exporter)
