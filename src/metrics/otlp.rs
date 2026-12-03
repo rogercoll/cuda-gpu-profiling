@@ -5,10 +5,12 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, OnceLock};
 
 use opentelemetry::metrics::{AsyncInstrument, MeterProvider as _};
-use opentelemetry::{InstrumentationScope, KeyValue};
+use opentelemetry::{InstrumentationScope, Key, KeyValue};
 use opentelemetry_sdk::metrics::SdkMeterProvider;
 use opentelemetry_sdk::Resource;
-use opentelemetry_semantic_conventions::attribute::{HW_ID, HW_NAME, PROCESS_PID};
+use opentelemetry_semantic_conventions::attribute::{
+    HW_ID, HW_NAME, PROCESS_PID, SERVICE_INSTANCE_ID,
+};
 
 use super::usage::{Gpu, GpuUsage, DIRECTIONS};
 use crate::device::Device;
@@ -57,10 +59,28 @@ pub(crate) fn start(
         .build()
         .map_err(|e| Error::Otlp(e.to_string()))?;
     // The SDK's default resource (service.name, OTEL_RESOURCE_ATTRIBUTES), plus
-    // the PID to tell apart processes of one service, e.g. restarted runs
-    let resource = Resource::builder()
-        .with_attribute(KeyValue::new(PROCESS_PID, i64::from(std::process::id())))
-        .build();
+    // the PID, and one series per process: restarted runs and workers of one
+    // service must not share counters. A service.instance.id set in
+    // OTEL_RESOURCE_ATTRIBUTES wins.
+    let pid = std::process::id();
+    let mut attributes = vec![KeyValue::new(PROCESS_PID, i64::from(pid))];
+    if Resource::builder()
+        .build()
+        .get(&Key::from_static_str(SERVICE_INSTANCE_ID))
+        .is_none()
+    {
+        let mut name = [0u8; 256];
+        // The pod's name in Kubernetes, the host's otherwise
+        let host = if unsafe { libc::gethostname(name.as_mut_ptr().cast(), name.len()) } == 0 {
+            std::ffi::CStr::from_bytes_until_nul(&name)
+                .map(|h| h.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
+        attributes.push(KeyValue::new(SERVICE_INSTANCE_ID, format!("{host}:{pid}")));
+    }
+    let resource = Resource::builder().with_attributes(attributes).build();
     let provider = SdkMeterProvider::builder()
         .with_resource(resource)
         .with_periodic_exporter(exporter)
