@@ -21,7 +21,6 @@ pub type CUpti_SubscriberHandle = *mut c_void;
 
 pub type CUpti_ApiCallbackSite = u32;
 pub const CUPTI_API_ENTER: CUpti_ApiCallbackSite = 0;
-pub const CUPTI_API_EXIT: CUpti_ApiCallbackSite = 1;
 
 // Complete struct
 #[repr(C)]
@@ -45,14 +44,10 @@ pub type CUpti_CallbackFunc = unsafe extern "C" fn(
 );
 
 // cupti_driver_cbid.h: NVIDIA only appends IDs, so they hold across versions
-pub const CUPTI_DRIVER_TRACE_CBID_cuCtxSynchronize: CUpti_CallbackId = 17;
 pub const CUPTI_DRIVER_TRACE_CBID_cuLaunch: CUpti_CallbackId = 115;
 pub const CUPTI_DRIVER_TRACE_CBID_cuLaunchGrid: CUpti_CallbackId = 116;
 pub const CUPTI_DRIVER_TRACE_CBID_cuLaunchGridAsync: CUpti_CallbackId = 117;
-pub const CUPTI_DRIVER_TRACE_CBID_cuEventSynchronize: CUpti_CallbackId = 121;
-pub const CUPTI_DRIVER_TRACE_CBID_cuStreamSynchronize: CUpti_CallbackId = 126;
 pub const CUPTI_DRIVER_TRACE_CBID_cuLaunchKernel: CUpti_CallbackId = 307;
-pub const CUPTI_DRIVER_TRACE_CBID_cuStreamSynchronize_ptsz: CUpti_CallbackId = 440;
 pub const CUPTI_DRIVER_TRACE_CBID_cuLaunchKernel_ptsz: CUpti_CallbackId = 442;
 pub const CUPTI_DRIVER_TRACE_CBID_cuLaunchCooperativeKernel: CUpti_CallbackId = 477;
 pub const CUPTI_DRIVER_TRACE_CBID_cuLaunchCooperativeKernel_ptsz: CUpti_CallbackId = 478;
@@ -61,7 +56,6 @@ pub const CUPTI_DRIVER_TRACE_CBID_cuGraphLaunch: CUpti_CallbackId = 514;
 pub const CUPTI_DRIVER_TRACE_CBID_cuGraphLaunch_ptsz: CUpti_CallbackId = 515;
 pub const CUPTI_DRIVER_TRACE_CBID_cuLaunchKernelEx: CUpti_CallbackId = 652;
 pub const CUPTI_DRIVER_TRACE_CBID_cuLaunchKernelEx_ptsz: CUpti_CallbackId = 653;
-pub const CUPTI_DRIVER_TRACE_CBID_cuCtxSynchronize_v2: CUpti_CallbackId = 800;
 pub const CUPTI_DRIVER_TRACE_CBID_cuMemsetD8Async: CUpti_CallbackId = 216;
 pub const CUPTI_DRIVER_TRACE_CBID_cuMemsetD16Async: CUpti_CallbackId = 218;
 pub const CUPTI_DRIVER_TRACE_CBID_cuMemsetD32Async: CUpti_CallbackId = 220;

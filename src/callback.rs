@@ -60,15 +60,6 @@ const MEMORY_CBIDS: [sys::CUpti_CallbackId; 28] = [
     sys::CUPTI_DRIVER_TRACE_CBID_cuMemsetD32Async_ptsz,
 ];
 
-// Driver calls that return once the app's GPU work has finished
-const SYNC_CBIDS: [sys::CUpti_CallbackId; 5] = [
-    sys::CUPTI_DRIVER_TRACE_CBID_cuCtxSynchronize,
-    sys::CUPTI_DRIVER_TRACE_CBID_cuCtxSynchronize_v2,
-    sys::CUPTI_DRIVER_TRACE_CBID_cuStreamSynchronize,
-    sys::CUPTI_DRIVER_TRACE_CBID_cuStreamSynchronize_ptsz,
-    sys::CUPTI_DRIVER_TRACE_CBID_cuEventSynchronize,
-];
-
 /// Subscribes once (CUPTI allows a single subscriber) and enables the
 /// driver calls we handle
 pub fn start(cupti: &CuptiApi) -> Result<()> {
@@ -77,9 +68,8 @@ pub fn start(cupti: &CuptiApi) -> Result<()> {
         .iter()
         .chain(&GRAPH_CBIDS)
         .chain(&MEMORY_CBIDS)
-        .chain(&SYNC_CBIDS)
         .for_each(|&cbid| {
-            // Older CUPTI lacks newer calls, e.g. cuCtxSynchronize_v2 before CUDA 13
+            // Older CUPTI lacks newer calls
             if let Err(e) = cupti.enable_callback(subscriber, sys::CUPTI_CB_DOMAIN_DRIVER_API, cbid)
             {
                 log::debug!("driver call {cbid} not traced: {e}");
@@ -112,7 +102,6 @@ unsafe extern "C" fn on_driver_api(
         }
         sys::CUPTI_API_ENTER if GRAPH_CBIDS.contains(&cbid) => agent.on_launch(Call::Graph, id),
         sys::CUPTI_API_ENTER if MEMORY_CBIDS.contains(&cbid) => agent.on_launch(Call::Memory, id),
-        sys::CUPTI_API_EXIT if SYNC_CBIDS.contains(&cbid) => agent.flush(),
         _ => {}
     }
 }

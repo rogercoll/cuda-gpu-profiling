@@ -178,7 +178,7 @@ impl Agent {
         };
         log::debug!("launch: correlation {correlation_id} weight {weight}");
         probes::event(&Event::new(Kind::Launch, correlation_id.into(), weight));
-        // A later sync has something to flush
+        // The next timed flush has something to deliver
         self.pending_work.fetch_add(1, Ordering::Relaxed);
     }
 
@@ -192,11 +192,9 @@ impl Agent {
             });
     }
 
-    /// Delivers finished records if work is pending: when the app waited for
-    /// the GPU, and every FLUSH_EVERY while tracing
-    // TODO: this flushes on every sync while records are pending. If
-    // flushing shows up in measurements, batch it (e.g. every N syncs,
-    // configured in init()).
+    /// Delivers finished records if work is pending, every FLUSH_EVERY while
+    /// tracing. Never on the app's threads: a flush there makes the thread
+    /// prepare CUPTI's records, e.g. once per generated token.
     pub fn flush(&self) {
         if self.pending_work.load(Ordering::Relaxed) > 0 {
             let _ = self.cupti.activity_flush_all(sys::CUPTI_ACTIVITY_FLAG_NONE);

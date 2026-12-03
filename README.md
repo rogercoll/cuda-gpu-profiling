@@ -17,8 +17,8 @@ GPU execution, and reports them to the OTel eBPF profiler as a producer of the
    memory copies and fills fires the USDT probe `otel_gpu_v1:event` with a
    `LAUNCH` event on the app thread, where the profiler captures the CPU stack.
 3. **Work (GPU side).** CUPTI activity records give each kernel's, copy's and
-   fill's start and end on the GPU. Records are flushed when the app
-   synchronizes (`cuCtx/Stream/EventSynchronize`) and at exit, and each one
+   fill's start and end on the GPU. Records are flushed every second, off the
+   app's threads, and at exit, and each one
    fires a `KERNEL`, copy or `FILL` event whose protobuf payload holds the
    kernel name, duration, bytes, and the UUID and name of the GPU.
 4. **Join.** The profiler (`probes/gpu` in the ebpf-profiler fork) matches
@@ -99,7 +99,6 @@ More information for engineers, in order:
 
 Robustness and cost:
 
-- [ ] Flush on implicit syncs (blocking memcpy)
 - [ ] Error probe, so the profiler sees agent failures
 - [ ] Subscribe to CUPTI only while a profiler is attached, so other CUPTI tools
       such as `torch.profiler` work the rest of the time

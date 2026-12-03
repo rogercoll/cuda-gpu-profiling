@@ -7,7 +7,8 @@ use std::sync::{Arc, OnceLock};
 use opentelemetry::metrics::{AsyncInstrument, MeterProvider as _};
 use opentelemetry::{InstrumentationScope, KeyValue};
 use opentelemetry_sdk::metrics::SdkMeterProvider;
-use opentelemetry_semantic_conventions::attribute::{HW_ID, HW_NAME};
+use opentelemetry_sdk::Resource;
+use opentelemetry_semantic_conventions::attribute::{HW_ID, HW_NAME, PROCESS_PID};
 
 use super::usage::{Gpu, GpuUsage, DIRECTIONS};
 use crate::device::Device;
@@ -55,7 +56,13 @@ pub(crate) fn start(
         .with_http()
         .build()
         .map_err(|e| Error::Otlp(e.to_string()))?;
+    // The SDK's default resource (service.name, OTEL_RESOURCE_ATTRIBUTES), plus
+    // the PID to tell apart processes of one service, e.g. restarted runs
+    let resource = Resource::builder()
+        .with_attribute(KeyValue::new(PROCESS_PID, i64::from(std::process::id())))
+        .build();
     let provider = SdkMeterProvider::builder()
+        .with_resource(resource)
         .with_periodic_exporter(exporter)
         .build();
     let meter = provider.meter_with_scope(
