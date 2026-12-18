@@ -9,7 +9,7 @@ use opentelemetry::{InstrumentationScope, Key, KeyValue};
 use opentelemetry_sdk::metrics::SdkMeterProvider;
 use opentelemetry_sdk::Resource;
 use opentelemetry_semantic_conventions::attribute::{
-    HW_ID, HW_NAME, PROCESS_PID, SERVICE_INSTANCE_ID,
+    HW_ID, HW_NAME, HW_PARENT, PROCESS_PID, SERVICE_INSTANCE_ID,
 };
 
 use super::usage::{Gpu, GpuUsage, DIRECTIONS};
@@ -43,6 +43,8 @@ const GPU_MEMORY_FILL_IO: &str = "gpu.memory.fill.io";
 
 /// The direction of a copy: `HtoD`, `DtoH`, `DtoD` or `HtoH`, as OBI names it
 const CUDA_MEMCPY_KIND: &str = "cuda.memcpy.kind";
+/// The GPU instance a MIG slice is on its GPU ([`HW_PARENT`]), DCGM's `GPU_I_ID`
+const NVIDIA_MIG_GPU_INSTANCE_ID: &str = "nvidia.mig.gpu_instance.id";
 
 static PROVIDER: OnceLock<SdkMeterProvider> = OnceLock::new();
 
@@ -102,9 +104,7 @@ pub(crate) fn start(
         move || {
             let mut observations = Vec::new();
             for (ordinal, gpu) in usage.gpus() {
-                let gpu_attributes: Vec<_> = device(ordinal)
-                    .map(|d| vec![KeyValue::new(HW_ID, d.uuid), KeyValue::new(HW_NAME, d.name)])
-                    .unwrap_or_default();
+                let gpu_attributes = device(ordinal).map(Device::attributes).unwrap_or_default();
                 for (value, direction) in read(gpu) {
                     let mut attributes = gpu_attributes.clone();
                     attributes.extend(direction.map(|d| KeyValue::new(CUDA_MEMCPY_KIND, d)));
@@ -212,9 +212,71 @@ pub(crate) fn start(
     Ok(())
 }
 
+impl Device {
+    // A MIG slice also says where it is, so its metrics join DCGM's by UUID and GPU_I_ID
+    fn attributes(self) -> Vec<KeyValue> {
+        let mut attributes = vec![
+            KeyValue::new(HW_ID, self.uuid),
+            KeyValue::new(HW_NAME, self.name),
+        ];
+        attributes.extend(self.mig.into_iter().flat_map(|mig| {
+            [
+                KeyValue::new(HW_PARENT, mig.parent),
+                KeyValue::new(NVIDIA_MIG_GPU_INSTANCE_ID, i64::from(mig.gpu_instance)),
+            ]
+        }));
+        attributes
+    }
+}
+
 /// Exports one last time and stops, at exit
 pub(crate) fn shutdown() {
     if let Some(Err(e)) = PROVIDER.get().map(SdkMeterProvider::shutdown) {
         log::warn!("otlp: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::device::Mig;
+
+    // The first half of a GPU split in two, as DCGM labels it:
+    // UUID="GPU-5a0c4e7b-93d2-4f6a-8b1e-2c7d9f3a6e10", GPU_I_ID="1"
+    #[test]
+    fn mig_slice_joins_dcgm() {
+        let device = Device {
+            uuid: "MIG-ef7d1b2a-0a4b-1122-3344-556677889900".into(),
+            name: "NVIDIA A100-SXM4-80GB".into(),
+            mig: Some(Mig {
+                parent: "GPU-5a0c4e7b-93d2-4f6a-8b1e-2c7d9f3a6e10".into(),
+                gpu_instance: 1,
+            }),
+        };
+        assert_eq!(
+            device.attributes(),
+            vec![
+                KeyValue::new(HW_ID, "MIG-ef7d1b2a-0a4b-1122-3344-556677889900"),
+                KeyValue::new(HW_NAME, "NVIDIA A100-SXM4-80GB"),
+                KeyValue::new(HW_PARENT, "GPU-5a0c4e7b-93d2-4f6a-8b1e-2c7d9f3a6e10"),
+                KeyValue::new(NVIDIA_MIG_GPU_INSTANCE_ID, 1),
+            ]
+        );
+    }
+
+    #[test]
+    fn gpu_has_no_parent() {
+        let device = Device {
+            uuid: "GPU-ef7d1b2a-0a4b-1122-3344-556677889900".into(),
+            name: "NVIDIA L4".into(),
+            mig: None,
+        };
+        assert_eq!(
+            device.attributes(),
+            vec![
+                KeyValue::new(HW_ID, "GPU-ef7d1b2a-0a4b-1122-3344-556677889900"),
+                KeyValue::new(HW_NAME, "NVIDIA L4"),
+            ]
+        );
     }
 }

@@ -20,6 +20,10 @@ pub enum Error {
     #[error("otlp: {0}")]
     Otlp(String),
 
+    /// An NVML call returned something other than NVML_SUCCESS
+    #[error("{function} failed with NVML error {code}")]
+    Nvml { function: &'static str, code: i32 },
+
     /// A CUPTI call returned something other than CUPTI_SUCCESS
     #[error("{function} failed with CUPTI error {code}")]
     Cupti {

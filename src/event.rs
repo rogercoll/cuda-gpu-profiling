@@ -44,6 +44,13 @@ pub struct Payload {
     // Not in the otel_gpu_v1 contract yet
     #[prost(string, tag = "8")]
     pub gpu_name: String,
+    // Where a MIG slice is: its GPU (hw.parent) and GPU instance, as DCGM's UUID
+    // and GPU_I_ID. Optional, so that GPU instance 0 is still sent.
+    // Not in the otel_gpu_v1 contract yet
+    #[prost(string, tag = "9")]
+    pub gpu_parent: String,
+    #[prost(uint32, optional, tag = "10")]
+    pub gpu_instance: Option<u32>,
 }
 
 #[repr(C)]
@@ -130,6 +137,32 @@ mod tests {
                 0x30, 0x01, 0x42, 0x02, b'T', b'4'
             ]
         );
+    }
+
+    // The first half of a GPU split in two, and a full-size slice at GPU instance 0
+    #[test]
+    fn mig_payload() {
+        for gpu_instance in [0, 1] {
+            let event = Event::work(
+                Kind::Kernel,
+                42,
+                1,
+                Payload {
+                    gpu: "MIG-x".into(),
+                    gpu_parent: "GPU-5a0c4e7b-93d2-4f6a-8b1e-2c7d9f3a6e10".into(),
+                    gpu_instance: Some(gpu_instance),
+                    ..Default::default()
+                },
+            );
+            let payload = Payload::decode(event.payload()).unwrap();
+            assert_eq!(
+                payload.gpu_parent,
+                "GPU-5a0c4e7b-93d2-4f6a-8b1e-2c7d9f3a6e10"
+            );
+            assert_eq!(payload.gpu_instance, Some(gpu_instance));
+            // Field 10, varint: sent even when 0
+            assert!(event.payload().ends_with(&[0x50, gpu_instance as u8]));
+        }
     }
 
     #[test]

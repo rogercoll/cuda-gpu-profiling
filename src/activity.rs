@@ -131,11 +131,19 @@ unsafe extern "C" fn on_buffer_complete(
             );
             // Every event names its GPU, so the profiler needs no state for it
             let payload = match agent.device(device_id) {
-                Some(device) => Payload {
-                    gpu: device.uuid,
-                    gpu_name: device.name,
-                    ..payload
-                },
+                Some(device) => {
+                    let (gpu_parent, gpu_instance) = device
+                        .mig
+                        .map(|mig| (mig.parent, Some(mig.gpu_instance)))
+                        .unwrap_or_default();
+                    Payload {
+                        gpu: device.uuid,
+                        gpu_name: device.name,
+                        gpu_parent,
+                        gpu_instance,
+                        ..payload
+                    }
+                }
                 None => payload,
             };
             probes::event(&Event::work(kind, correlation_id.into(), weight, payload));
